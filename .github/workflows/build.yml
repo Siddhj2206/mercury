@@ -286,7 +286,7 @@ jobs:
           BCVK_SHA256: eb72198c0d36fab75bfcadbb6794a87afa6f496a4da6b1b34d27728243fa6474
         run: |
           for i in 1 2 3; do
-            sudo apt-get update && sudo apt-get install -y qemu-system-x86 virtiofsd && break
+            sudo apt-get update && sudo apt-get install -y qemu-system-x86 virtiofsd ovmf && break
             [ "$i" = 3 ] && exit 1 || sleep 10
           done
           tarball="${RUNNER_TEMP}/bcvk.tar.gz"
@@ -313,12 +313,24 @@ jobs:
           BOOT_TEST_DIAGNOSE: "1"
         run: just boot-test
 
+      # boot-test never installs; this runs `bootc install to-disk` with the
+      # image's defaults (btrfs, composefs backend) and boots the result.
+      - name: Install-test image to disk and boot it
+        env:
+          INSTALL_TEST_TIMEOUT: "600"
+        run: |
+          just install-test
+          rm -f install-test.raw
+        timeout-minutes: 40
+
       - name: Upload boot-test logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: boot-test-logs
-          path: logs/boot-test/
+          path: |
+            logs/boot-test/
+            install-test-serial.log
           retention-days: 7
           if-no-files-found: ignore
 
