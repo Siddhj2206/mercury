@@ -275,6 +275,7 @@ jobs:
         run: |
           just chunkify "localhost/${IMAGE_NAME}:latest"
           BUILD_IMAGE_NAME="${IMAGE_NAME}" just lint
+          BUILD_IMAGE_NAME="${IMAGE_NAME}" just swap-audit
 
       # KVM is available on hosted runners. bcvk comes from its release
       # binary, pinned by version and checksum, instead of compiling an
