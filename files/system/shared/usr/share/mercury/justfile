@@ -90,8 +90,11 @@ report:
         read -r -p "File this as a GitHub issue? [y/N] " ans || ans=""
         if [[ "${ans}" =~ ^[yY] ]]; then
             read -r -p "Title: " title
-            gist_url="$(gh gist create --desc "mercury-report-${stamp}" "${out}.tar.zst" 2>/dev/null || true)"
-            body="${gist_url:-tarball: ${out}.tar.zst}"
+            # gh gist takes text files only, so upload the report's files, not
+            # the tarball. A secret gist is unlisted: the link is enough to read it.
+            gist_url="$(gh gist create --desc "mercury-report-${stamp}" "${out}"/*.txt || true)"
+            body="${gist_url:+Report: ${gist_url}}"
+            body="${body:-Report not uploaded; the reporter has ${out}.tar.zst}"
             body+=$'\n\n```\n'; body+="$(cat "${out}/summary.txt")"; body+=$'\n```'
             gh issue create --title "${title:-mercury report ${stamp}}" --body "${body}" --label needs-triage
         fi

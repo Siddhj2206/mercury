@@ -71,7 +71,7 @@ Review pull requests and issues with high discipline: minimal diff, correct targ
 
 ## References
 
-- [`docs/workflow.md`](../../../docs/workflow.md)
+- [`CONTRIBUTING.md`](../../../CONTRIBUTING.md)
 - [`docs/pr-checklist.md`](../../../docs/pr-checklist.md)
 - [`docs/feedback-loop.md`](../../../docs/feedback-loop.md)
 - [`docs/agents/issue-tracker.md`](../../../docs/agents/issue-tracker.md)

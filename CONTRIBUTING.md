@@ -22,10 +22,26 @@ rather than installing `bst` directly.
 
 ## Pull requests
 
-- Open PRs against `main`
-- Run `just validate && just lint` before opening a PR
+- Open PRs against `main`, the only branch.
+- Run `just validate` before opening a PR; image changes also want
+  `just build`, `just lint` and `just boot-test`, or the `build` label.
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) for
-  commit messages, with an `Assisted-by:` trailer (not `Co-authored-by:`)
+  commit messages, with an `Assisted-by:` trailer (not `Co-authored-by:`).
+
+```text
+PR to main
+  → validate.yml (static checks, zizmor)
+  → `build` label → build.yml (BST build → chunkify → lint → boot test)
+
+push to main
+  → build.yml → signed :<sha>, :latest, :VERSION.DATE
+```
+
+Fork PRs never get the `build` path: it needs repository secrets. The
+maintainer re-pushes a fork's change to a same-repo branch when it needs a
+full build. [docs/pr-checklist.md](docs/pr-checklist.md) lists what a PR
+should show; [docs/feedback-loop.md](docs/feedback-loop.md) covers user
+reports.
 
 ## Where things live
 

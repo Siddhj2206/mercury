@@ -72,7 +72,8 @@ TRACKED = [
     # Desktop: niri and the DMS stack. Cargo sources re-pin from the new
     # Cargo.lock when tracked.
     ("desktop/greetd.bst", "greetd", ""),
-    ("desktop/niri.bst", "niri", "review: the oo7-portal patch still applies"),
+    ("desktop/niri.bst", "niri",
+     "review: the oo7-portal patch still applies; smithay git crates re-pinned"),
     ("desktop/xwayland-satellite.bst", "xwayland-satellite", ""),
     ("desktop/matugen.bst", "matugen", ""),
     ("desktop/cli11.bst", "CLI11", ""),

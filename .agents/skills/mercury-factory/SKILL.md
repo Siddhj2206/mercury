@@ -77,4 +77,4 @@ Keep documentation aligned with executable configuration. Correct durable guidan
 
 - [`AGENTS.md`](../../../AGENTS.md)
 - [`docs/feedback-loop.md`](../../../docs/feedback-loop.md)
-- [`docs/workflow.md`](../../../docs/workflow.md)
+- [`CONTRIBUTING.md`](../../../CONTRIBUTING.md)
