@@ -101,7 +101,7 @@ looks incomplete or more than half the cache would go.
 | Name | Where | Purpose |
 |---|---|---|
 | `MERCURY_SECURE_BOOT_KEY` (secret) | `build.yml` | PEM private key for Secure Boot chain signing, main only |
-| `CACHE_CLEANUP_TOKEN` (secret) | `build.yml` | Classic PAT with package read/write for the artifact cache; falls back to `GITHUB_TOKEN`, which cannot always read user-namespace packages |
+| `CACHE_CLEANUP_TOKEN` (secret) | `build.yml`, `prune-bst-cache.yml` | Classic PAT with package read/write/delete for the artifact cache; falls back to `GITHUB_TOKEN`, which cannot always read user-namespace packages |
 
 PR jobs never receive `MERCURY_SECURE_BOOT_KEY` and never push; fork PRs are
 blocked from the `build` label gate entirely. The Secure Boot key is written
