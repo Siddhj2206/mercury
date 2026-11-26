@@ -17,7 +17,6 @@ sources:
       url: https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.1.2/dms-greeter-linux-arm64.gz
       ref: fc39875dbe9c7ef53da46edef057fb2008aea47e8c7a969eabc005cd5257370e
   directory: bin
-  # TODO: bst track — keep in lockstep with desktop/dms.bst
 
 # Upstream sysusers/tmpfiles for the greeter user and its state dirs.
 - kind: remote

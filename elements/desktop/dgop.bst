@@ -13,7 +13,6 @@ sources:
       url: https://github.com/duxlabs-dev/dux-gop/releases/download/v2.1.1/dgop-linux-arm64.gz
       ref: 51fba8f18404fab54e89a4ae6933b8cf2cf96db1c1c57812008755523c64adc6
   directory: bin
-  # TODO: bst track
 
 build-depends:
 - build-tools/sandbox-tools.bst

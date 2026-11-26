@@ -8,7 +8,6 @@ sources:
   url: github:CLIUtils/CLI11.git
   track: 'v[0-9]*.[0-9]*.[0-9]*'
   ref: v2.7.2-0-gcbd58a3696887b34c70949aef21a71735a0c2ad5
-  # TODO: bst track
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-cmake.bst

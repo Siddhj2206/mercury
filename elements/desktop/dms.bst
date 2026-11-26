@@ -1,8 +1,10 @@
 # DMS (Dux Modular Shell) — quickshell-based desktop shell for niri.
 #
 # Two source kinds:
-#  * git_repo: the dux-shell monorepo; only quickshell/ (QML UI) and assets/
-#    are installed, to /usr/share/quickshell/dms.
+#  * tar: the release's dms-source.tar.gz; only quickshell/ (QML UI) and
+#    assets/ are installed, to /usr/share/quickshell/dms. Not the git repo:
+#    quickshell/DCommon links into the dux-qml-common submodule, which a
+#    git_repo checkout leaves out; the release tarball carries it.
 #  * remote: the upstream prebuilt `dms` Go CLI (dms-distropkg). Building it
 #    from source would need ~150 go_module sources vendored by hand — the
 #    repo has no go-module generator and upstream's own distro packages use
@@ -11,11 +13,9 @@
 kind: manual
 
 sources:
-- kind: git_repo
-  url: github:duxlabs-dev/dux-shell.git
-  track: 'v[0-9]*.[0-9]*.[0-9]*'
-  ref: v2.1.2-0-g43255a46ea01e9d0de1fe8ce9897c0d71566b2a8
-  # TODO: bst track — keep in lockstep with the dms-distropkg binary below
+- kind: tar
+  url: https://github.com/duxlabs-dev/dux-shell/releases/download/v2.1.2/dms-source.tar.gz
+  ref: d704be87ef2c12ab3ad2786953b7a9e57c6b6d3daac04e95f837649b08656117
   directory: src
 
 - kind: remote

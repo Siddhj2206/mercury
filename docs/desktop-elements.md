@@ -15,8 +15,10 @@ AvengeMedia/DankMaterialShell was renamed to the **duxlabs-dev** org:
 `dux-shell` (dms CLI + QML shell), `dux-gop` (dgop), `dux-search`
 (dsearch), `dux-greeter` (dms-greeter), `dux-qt-base` (quickshell fork
 built as a shared library), `dux-qml-common` (shared QML widgets,
-vendored as a git submodule inside dux-shell and dux-greeter —
-`git_repo` checks submodules out automatically).
+vendored as a git submodule inside dux-shell and dux-greeter).
+`git_repo` does not check out submodules (that takes a `git_module`
+source per submodule), so `dms.bst` builds from the release's
+`dms-source.tar.gz`, which includes them.
 
 ## Elements
 
@@ -55,7 +57,7 @@ is configured for the gstreamer backend (fdsdk has gstreamer, no ffmpeg).
 | quickshell | github:quickshell-mirror/quickshell (mirror of git.outfoxxed.me) | v0.3.2 | cmake; `-DCRASH_HANDLER=OFF` (no cpptrace in fdsdk), `-DUSE_JEMALLOC=OFF` (no jemalloc in fdsdk — upstream *recommends* it for memory fragmentation, open question), `-DX11=OFF` |
 | dux-qt-base | github:duxlabs-dev/dux-qt-base | v0.4.73 | cmake; quickshell fork as `libdux-qt-base.so.0`. **Required by dms-greeter**; dms prefers it over `qs` when present. Built against our Qt — upstream's prebuilt bundle carries a second Qt (6.12) and was rejected |
 | cli11 | github:CLIUtils/CLI11 | v2.7.2 | header-only, quickshell static dep |
-| dms | github:duxlabs-dev/dux-shell | v2.1.2 | git source for QML (`quickshell/` → `/usr/share/quickshell/dms`) + assets (`dms.service`, desktop files, icon); the `dms` Go binary is the **upstream prebuilt `dms-distropkg`** — same artifact upstream's own Fedora spec downloads |
+| dms | duxlabs-dev/dux-shell releases | v2.1.2 | `dms-source.tar.gz` for QML (`quickshell/` → `/usr/share/quickshell/dms`) + assets (`dms.service`, desktop files, icon); the `dms` Go binary is the **upstream prebuilt `dms-distropkg`** — same artifact upstream's own Fedora spec downloads |
 | dsearch | github:duxlabs-dev/dux-search | v2.1.1 | prebuilt binary + `assets/dsearch.service` user unit |
 | dgop | github:duxlabs-dev/dux-gop | v2.1.1 | prebuilt binary; DMS telemetry widgets |
 | matugen | github:InioX/matugen | v4.2.0 | cargo; DMS wallpaper theming |

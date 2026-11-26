@@ -12,7 +12,6 @@ sources:
   url: github:duxlabs-dev/dux-qt-base.git
   track: 'v[0-9]*.[0-9]*.[0-9]*'
   ref: v0.4.73-0-g0ea003e30fc92c51943ab7660b58d883708e25c2
-  # TODO: bst track — quickshell fork; rebuild whenever Qt changes
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-cmake.bst

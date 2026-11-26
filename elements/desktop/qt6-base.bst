@@ -15,7 +15,6 @@ sources:
 - kind: tar
   url: https://download.qt.io/official_releases/qt/6.10/6.10.3/submodules/qtbase-everywhere-src-6.10.3.tar.xz
   ref: 383dc907816338f0cba72088a524c07458dfc69ce684ca9132fcc4fe91c24b0b
-  # TODO: bst track — advance with each Qt 6.10.x patch release
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-cmake.bst

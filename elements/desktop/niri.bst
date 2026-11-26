@@ -11,7 +11,6 @@ sources:
   url: github:niri-wm/niri.git
   track: 'v[0-9]*.[0-9]*'
   ref: v26.04-0-g8ed0da44d974c32c6877d2f4630c314da0717ecb
-  # TODO: bst track
 
 # oo7-portal owns the Secret portal here (no gnome-keyring is installed).
 - kind: patch

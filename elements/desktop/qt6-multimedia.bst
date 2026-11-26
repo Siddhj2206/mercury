@@ -7,7 +7,6 @@ sources:
 - kind: tar
   url: https://download.qt.io/official_releases/qt/6.10/6.10.3/submodules/qtmultimedia-everywhere-src-6.10.3.tar.xz
   ref: dd228fe54051e8834ca53e558794742c8814f217849f9dfa8f9a9df80441903a
-  # TODO: bst track — keep in lockstep with qt6-base
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-cmake.bst

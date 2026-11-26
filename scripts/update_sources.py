@@ -69,7 +69,18 @@ TRACKED = [
     ("system/nfs-utils.bst", "nfs-utils", ""),
     ("diagnostics/nicstat.bst", "nicstat", ""),
     ("system/rpcbind.bst", "rpcbind", ""),
+    # Desktop: niri and the DMS stack. Cargo sources re-pin from the new
+    # Cargo.lock when tracked.
     ("desktop/greetd.bst", "greetd", ""),
+    ("desktop/niri.bst", "niri", "review: the oo7-portal patch still applies"),
+    ("desktop/xwayland-satellite.bst", "xwayland-satellite", ""),
+    ("desktop/matugen.bst", "matugen", ""),
+    ("desktop/cli11.bst", "CLI11", ""),
+    ("desktop/iniparser.bst", "iniparser", ""),
+    # Track pattern 0.3.*: niri's libdisplay-info crate does not accept 0.4 yet.
+    ("desktop/libdisplay-info-niri.bst", "libdisplay-info (niri)", ""),
+    ("desktop/quickshell.bst", "quickshell", "review: builds against private Qt APIs"),
+    ("desktop/dux-qt-base.bst", "dux-qt-base", "review: quickshell fork, private Qt APIs"),
     # Private toolchain for Syncthing; any newer Go satisfies its go.mod.
     ("plugins/buildstream-plugins.bst", "buildstream-plugins",
      "review: plugin junction bump"),
@@ -91,6 +102,9 @@ DERIVED = {
     "hardware/alsa-utils.bst": "core-junctions",
     # Ghostty's minimum_zig_version; Zig breaks compatibility between minors.
     "apps/zig.bst": "apps/ghostty.bst",
+    # Qt modules release together and must match qt6-base exactly.
+    **{f"desktop/qt6-{module}.bst": "desktop/qt6-base.bst"
+       for module in ("declarative", "multimedia", "shadertools", "svg", "wayland")},
 }
 
 
@@ -121,7 +135,8 @@ class Release:
     # Pins the release together with sources derived from it, in place of a
     # URL rewrite; called with the version (tag without "v").
     generator: str = ""
-    # Other elements the generator may rewrite in the same update.
+    # Other elements moved in the same update: the generator rewrites them,
+    # or, without a generator, each gets the same URL rewrite as this one.
     derived: tuple[str, ...] = ()
     # Releases outside GitHub: fetch this URL and take the newest version
     # matching feed_pattern (group "version"). {shell} expands to the GNOME
@@ -187,6 +202,35 @@ RELEASES = {
         r"download/(?P<version>stable-[0-9.]+)/open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz",
         "download/{tag}/{asset}", tag_pattern=r"stable-[0-9]+\.[0-9]+\.[0-9]+",
         asset=r"open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz", note="review: local GCC patch still applies"),
+    "desktop/cava.bst": Release(
+        "karlstav/cava", r"download/(?P<version>[0-9.]+)/cava-[0-9.]+\.tar",
+        "download/{tag}/cava-{version}.tar", tag_pattern=r"[0-9]+\.[0-9]+\.[0-9]+"),
+    # DMS: the QML source and the prebuilt Go CLI with its completions. The
+    # greeter and the helper binaries come from sibling repos that release
+    # alongside it. ARM URLs stay paused.
+    "desktop/dms.bst": Release(
+        "duxlabs-dev/dux-shell", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/",
+        urls=5, skip="arm64", note="review: QML changes against quickshell and dux-qt-base"),
+    "desktop/dms-greeter.bst": Release(
+        "duxlabs-dev/dux-greeter", r"(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)", "{tag}",
+        urls=3, skip="arm64"),
+    "desktop/dgop.bst": Release(
+        "duxlabs-dev/dux-gop", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/",
+        skip="arm64"),
+    "desktop/dsearch.bst": Release(
+        "duxlabs-dev/dux-search", r"(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)", "{tag}",
+        urls=2, skip="arm64"),
+    # Qt patch releases within the pinned minor series; the other Qt modules
+    # take the same version in the same update.
+    "desktop/qt6-base.bst": Release(
+        "", r"(?<=[/-])(?P<version>6\.[0-9]+\.[0-9]+)(?=[/.])", "{version}",
+        tag_pattern=r"6\.[0-9]+\.[0-9]+", series=2,
+        feed="https://download.qt.io/official_releases/qt/6.10/",
+        feed_pattern=r'href="(?P<version>6\.10\.[0-9]+)/"',
+        link="https://www.qt.io/blog/tag/releases",
+        derived=tuple(f"desktop/qt6-{m}.bst" for m in
+                      ("declarative", "multimedia", "shadertools", "svg", "wayland")),
+        note="review: quickshell and dux-qt-base rebuild against the new Qt"),
 }
 
 
@@ -373,8 +417,11 @@ def update_release(element: str, out: Path | None) -> None:
             print(f"{element}: already up to date")
             return
         path.write_text(updated)
-        track(element)
-        check_patches(element)
+        for extra, text in derived.items():
+            (ROOT / "elements" / extra).write_text(rewrite_release(text, release, tag, asset)[0])
+        for changed in (element, *derived):
+            track(changed)
+            check_patches(changed)
     if out is not None:
         slug = Path(element).stem
         # Report versions in the element's own style (with or without "v").

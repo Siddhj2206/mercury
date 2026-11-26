@@ -8,7 +8,6 @@ sources:
   url: github:kennylevinsen/greetd.git
   track: '[0-9]*.[0-9]*.[0-9]*'
   ref: 0.9.0-0-gf3f32498851c6775a9d9ca0d46239b9a6de78204
-  # TODO: bst track
 
 # Generated from Cargo.lock @ 0.9.0 by files/scripts/generate_cargo_sources.py
 - kind: cargo2

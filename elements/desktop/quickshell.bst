@@ -12,7 +12,6 @@ sources:
   url: github:quickshell-mirror/quickshell.git
   track: 'v[0-9]*.[0-9]*.[0-9]*'
   ref: v0.3.2-0-g4f508be500dea6e5732cc3d50382a0048b17e7b1
-  # TODO: bst track — MUST be rebuilt whenever Qt changes (private Qt APIs)
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-cmake.bst

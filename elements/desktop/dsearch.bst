@@ -12,7 +12,6 @@ sources:
       url: https://github.com/duxlabs-dev/dux-search/releases/download/v2.1.1/dsearch-linux-arm64.gz
       ref: b5e65bc630b6f2afbb23a899a56704ef9a0308bf8b4412e20e52e86ffecafb39
   directory: bin
-  # TODO: bst track
 
 - kind: remote
   url: https://raw.githubusercontent.com/duxlabs-dev/dux-search/v2.1.1/assets/dsearch.service

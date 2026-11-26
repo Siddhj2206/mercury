@@ -103,10 +103,6 @@ class SelectionTests(unittest.TestCase):
         unclassified = []
         for path in sorted((REPOSITORY / "elements").rglob("*.bst")):
             element = str(path.relative_to(REPOSITORY / "elements"))
-            # elements/desktop/ is owned by another workstream and is not yet
-            # classified into TRACKED/RELEASES/PINNED.
-            if element.startswith("desktop/"):
-                continue
             if network.search(path.read_text()) and element not in updated | set(updater.PINNED):
                 unclassified.append(element)
         self.assertEqual(unclassified, [], "add each element to TRACKED or RELEASES, "
@@ -131,7 +127,7 @@ class SelectionTests(unittest.TestCase):
 
 # A tag and asset name each release's patterns accept, newer than any pin.
 SAMPLE_TAGS = ("v99.88.77", "99.88.77", "stable-99.88.77", "a" * 40, "99999", "999.88.77",
-               "2.24.99-9+deb12u9", "99.88.77.66")
+               "2.24.99-9+deb12u9", "99.88.77.66", "6.88.77")
 SAMPLE_ASSETS = ("open-vm-tools-99.88.77-12345.tar.gz", "MangoHud-99.88.77.r0.gabcdef0.tar.gz")
 
 
@@ -231,13 +227,14 @@ with open(os.environ["CALL_LOG"], "a") as log:
 FEEDS = {
     "alsa-project.org": "alsa-utils-9.8.7.tar.bz2 alsa-utils-9.8.8.tar.bz2 alsa-utils-1.2.14.tar.bz2",
     "developers.yubico.com": "<entry><title>pam_u2f-99.88.77.tar.gz</title></entry>",
+    "download.qt.io": '<a href="6.10.2/">6.10.2/</a> <a href="6.10.99/">6.10.99/</a> <a href="6.11.0/">',
 }
 ASSETS = {
     "repos/vmware/open-vm-tools/": "stable-99.88.77\nopen-vm-tools-99.88.77-12345.tar.gz\nother.zip",
 }
 if name == "gh":
     assert args[0] == "api" and args[1].startswith("repos/")
-    unprefixed = ("repos/libimobiledevice/ifuse/",)
+    unprefixed = ("repos/libimobiledevice/ifuse/", "repos/karlstav/cava/")
     default = "99.88.77" if args[1].startswith(unprefixed) else "v99.88.77"
     if args[1].endswith("/commits/master"):
         default = "a" * 40
@@ -518,6 +515,23 @@ class CliTests(unittest.TestCase):
         self.assertIn(f"ref: v7.2.9-0-g{SHA}", recorded.read_text())
         self.assertEqual(recorded.read_bytes(),
                          (self.root / "elements/kernel/linux-fdsdk.bst").read_bytes())
+
+    def test_qt_modules_move_with_qt6_base_within_its_series(self):
+        result = self.cli("--element", "desktop/qt6-base.bst", "--record-dir", "tracked")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        modules = ["base"] + [Path(e).stem.removeprefix("qt6-") for e, owner in updater.DERIVED.items()
+                              if owner == "desktop/qt6-base.bst"]
+        self.assertEqual(len(modules), 6)
+        for module in modules:
+            with self.subTest(module=module):
+                text = (self.root / f"elements/desktop/qt6-{module}.bst").read_text()
+                # The feed's 6.11.0 is outside the pinned 6.10 series.
+                self.assertIn(f"qt/6.10/6.10.99/submodules/qt{module}-everywhere-src-6.10.99.tar.xz", text)
+                self.assertIn(["just", "bst", "--no-interactive", "-o", "arch", "x86_64",
+                               "source", "track", f"desktop/qt6-{module}.bst"], self.calls())
+        meta = json.loads((self.root / "tracked/meta/qt6-base.json").read_text())
+        self.assertEqual(sorted(meta["files"]),
+                         sorted(f"elements/desktop/qt6-{module}.bst" for module in modules))
 
     def test_feed_release_tracks_checksum_and_never_moves_backwards(self):
         path = self.root / "elements/auth/pam-u2f.bst"

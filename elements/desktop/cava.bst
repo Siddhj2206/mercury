@@ -7,7 +7,6 @@ sources:
 - kind: tar
   url: https://github.com/karlstav/cava/releases/download/1.0.0/cava-1.0.0.tar.gz
   ref: 603c6af87a4bd100a171dad1c657364b914d172eca1a27a6f18a71ea586056cc
-  # TODO: bst track
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-autotools.bst

@@ -6,7 +6,6 @@ sources:
   url: github:InioX/matugen.git
   track: 'v[0-9]*.[0-9]*.[0-9]*'
   ref: v4.2.0-0-gbb27a35d7f9e0f57cf638703f3d8e3182aed0304
-  # TODO: bst track
 
 # Generated from Cargo.lock @ v4.2.0 by files/scripts/generate_cargo_sources.py
 - kind: cargo2

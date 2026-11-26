@@ -7,7 +7,6 @@ sources:
   url: github:Supreeeme/xwayland-satellite.git
   track: 'v[0-9]*.[0-9]*.[0-9]*'
   ref: v0.8.3-0-gb83eab900644e4c7c77982ce3d44cb490f0c5e1d
-  # TODO: bst track
 
 # Generated from Cargo.lock @ v0.8.3 by files/scripts/generate_cargo_sources.py
 - kind: cargo2
