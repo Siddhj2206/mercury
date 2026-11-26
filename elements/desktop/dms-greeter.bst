@@ -9,13 +9,8 @@ kind: manual
 
 sources:
 - kind: remote
-  (?):
-  - arch == "x86_64":
-      url: https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.1.2/dms-greeter-linux-amd64.gz
-      ref: 61d70aa875e136f5124c67fe8517ac139ec61c88fb0b6b879b6c7f7e9e93dc95
-  - arch == "aarch64":
-      url: https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.1.2/dms-greeter-linux-arm64.gz
-      ref: fc39875dbe9c7ef53da46edef057fb2008aea47e8c7a969eabc005cd5257370e
+  url: https://github.com/duxlabs-dev/dux-greeter/releases/download/v2.1.2/dms-greeter-linux-amd64.gz
+  ref: 61d70aa875e136f5124c67fe8517ac139ec61c88fb0b6b879b6c7f7e9e93dc95
   directory: bin
 
 # Upstream sysusers/tmpfiles for the greeter user and its state dirs.

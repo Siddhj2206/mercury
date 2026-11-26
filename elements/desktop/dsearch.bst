@@ -4,13 +4,8 @@ kind: manual
 
 sources:
 - kind: remote
-  (?):
-  - arch == "x86_64":
-      url: https://github.com/duxlabs-dev/dux-search/releases/download/v2.1.1/dsearch-linux-amd64.gz
-      ref: fe4f510808a565660d0de73f4a66dffc3293178ee728ed0a0d37cc611d41c77f
-  - arch == "aarch64":
-      url: https://github.com/duxlabs-dev/dux-search/releases/download/v2.1.1/dsearch-linux-arm64.gz
-      ref: b5e65bc630b6f2afbb23a899a56704ef9a0308bf8b4412e20e52e86ffecafb39
+  url: https://github.com/duxlabs-dev/dux-search/releases/download/v2.1.1/dsearch-linux-amd64.gz
+  ref: fe4f510808a565660d0de73f4a66dffc3293178ee728ed0a0d37cc611d41c77f
   directory: bin
 
 - kind: remote

@@ -21,13 +21,8 @@ kind: manual
 
 sources:
 - kind: tar
-  (?):
-  - arch == "x86_64":
-      url: github_files:Siddhj2206/nx/releases/download/v1.0.1/nx-v1.0.1-fc45-x86_64.tar.gz
-      ref: c49ac4d99c9292fc491e0d217d0778efda447e3d87d09c7161e91e28fa959597
-  - arch == "aarch64":
-      url: github_files:Siddhj2206/nx/releases/download/v1.0.1/nx-v1.0.1-fc45-aarch64.tar.gz
-      ref: f7bfbde5d89394b1644b8569fad6078f3e9cc694c0e0d26c3657e8888de107da
+  url: github_files:Siddhj2206/nx/releases/download/v1.0.1/nx-v1.0.1-fc45-x86_64.tar.gz
+  ref: c49ac4d99c9292fc491e0d217d0778efda447e3d87d09c7161e91e28fa959597
 
 build-depends:
 - build-tools/sandbox-tools.bst

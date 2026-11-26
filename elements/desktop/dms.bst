@@ -19,13 +19,8 @@ sources:
   directory: src
 
 - kind: remote
-  (?):
-  - arch == "x86_64":
-      url: https://github.com/duxlabs-dev/dux-shell/releases/download/v2.1.2/dms-distropkg-amd64.gz
-      ref: 5d0da60b5aa575fd8407fde83df08c0f4fa29507bbc8c9d5f887053882a30d1c
-  - arch == "aarch64":
-      url: https://github.com/duxlabs-dev/dux-shell/releases/download/v2.1.2/dms-distropkg-arm64.gz
-      ref: 6cf71b33e9bade3fa96b30756598ad4f140d11b9925127a45a12911d15e4611f
+  url: https://github.com/duxlabs-dev/dux-shell/releases/download/v2.1.2/dms-distropkg-amd64.gz
+  ref: 5d0da60b5aa575fd8407fde83df08c0f4fa29507bbc8c9d5f887053882a30d1c
   directory: bin
 
 - kind: remote

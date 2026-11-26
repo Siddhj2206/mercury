@@ -44,14 +44,9 @@ variables:
   # the signatures off again.
   strip-binaries: ''
   kernel_arch: '%{arch}'
-  src-arch: '%{kernel_arch}'
   image-name: '$(make -s image_name)'
   optimize-debug: false
-  (?):
-  - arch == "x86_64":
-      src-arch: x86
-  - arch == "aarch64":
-      kernel_arch: arm64
+  src-arch: x86
 
 environment:
   ARCH: '%{kernel_arch}'
@@ -167,14 +162,6 @@ config:
 
   - |
     %{install-extra}
-
-  (?):
-  - arch == "aarch64":
-      install-commands:
-        (>):
-        - |
-          release=$(make -s kernelrelease)
-          make -j1 INSTALL_DTBS_PATH="%{install-root}%{indep-libdir}/modules/${release}/dtbs" dtbs_install
 
 public:
   bst:

@@ -110,7 +110,7 @@ def zig_for(minimum: str, index: dict) -> tuple[str, str]:
 
 
 def pin_zig(text: str, version: str, sha: str) -> str:
-    """Move the x86_64 Zig tarball; the paused ARM pin keeps its own."""
+    """Move the Zig tarball to the given version."""
     text, count = ZIG_SOURCE.subn(
         lambda m: f"{m[1]}{version}{m[3]}{version}{m[4]}{sha}", text)
     if count != 1:

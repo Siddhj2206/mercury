@@ -22,9 +22,6 @@ build-depends:
 variables:
   strip-binaries: ""
   efi-arch: x64
-  (?):
-  - arch == "aarch64":
-      efi-arch: aa64
 
 config:
   install-commands:

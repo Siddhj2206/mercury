@@ -29,9 +29,6 @@ build-depends:
 variables:
   ownership-variant: default
   efi-arch: x64
-  (?):
-  - arch == "aarch64":
-      efi-arch: aa64
 
 config:
   commands:

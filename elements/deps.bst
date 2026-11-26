@@ -92,12 +92,6 @@ depends:
   - freedesktop-sdk.bst:components/dmidecode.bst
   - gnome-build-meta.bst:gnomeos-deps/bpftop.bst
   - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/numactl.bst
-
-(?):
-- arch == "x86_64":
-    depends:
-      (>):
-      - hardware/intel-media-driver.bst
-      # x86_64 only: the aarch64 kernel enables neither vmwgfx nor VMCI, so
-      # display auto-resize, the reason to ship it, cannot work there yet.
-      - virt/open-vm-tools.bst
+  - hardware/intel-media-driver.bst
+  # VMware guest tools: display auto-resize and VMCI.
+  - virt/open-vm-tools.bst

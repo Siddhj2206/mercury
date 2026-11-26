@@ -128,7 +128,6 @@ class Release:
     # (fields: tag, version, asset).
     pattern: str
     replacement: str
-    x86_asset_suffix: str = ""
     query: str = ".tag_name"
     endpoint: str = "releases/latest"
     tag_pattern: str = r"v[0-9]+\.[0-9]+\.[0-9]+"
@@ -146,10 +145,9 @@ class Release:
     # Stay on the pinned series: the first `series` numeric components of the
     # version must match the pin (a driver branch, a distribution release).
     series: int = 0
-    # How many source URLs carry the version. Multi-asset releases rewrite
-    # them together; URLs matching `skip` belong to the paused architecture.
+    # How many source URLs carry the version; multi-asset releases rewrite
+    # them together.
     urls: int = 1
-    skip: str = ""
     # Other element keys that repeat the version, such as a remote filename.
     keys: tuple[str, ...] = ()
     # Asset names that embed more than the version (a build number or commit):
@@ -163,7 +161,7 @@ class Release:
 RELEASES = {
     "apps/gum.bst": Release(
         "charmbracelet/gum", r"download/(?P<version>v[0-9.]+)/gum_[0-9.]+_",
-        "download/{tag}/gum_{version}_", x86_asset_suffix="_Linux_x86_64.tar.gz"),
+        "download/{tag}/gum_{version}_"),
     "apps/gtk4-layer-shell.bst": Release(
         "wmww/gtk4-layer-shell", r"tags/(?P<version>v[0-9.]+)\.tar\.gz",
         "tags/{tag}.tar.gz"),
@@ -182,7 +180,7 @@ RELEASES = {
         "fenrus75/powertop", r"tags/(?P<version>v[0-9.]+)\.tar\.gz", "tags/{tag}.tar.gz"),
     "system/nx.bst": Release(
         "Siddhj2206/nx", r"download/(?P<version>v[0-9.]+)/nx-v[0-9.]+-fc45-",
-        "download/{tag}/nx-{tag}-fc45-", x86_asset_suffix="-x86_64.tar.gz"),
+        "download/{tag}/nx-{tag}-fc45-"),
     "auth/pam-u2f.bst": Release(
         "", r"pam_u2f-(?P<version>[0-9.]+)\.tar\.gz", "pam_u2f-{version}.tar.gz",
         tag_pattern=r"[0-9]+\.[0-9]+\.[0-9]+",
@@ -193,10 +191,10 @@ RELEASES = {
     "fonts/nerd-fonts-symbols.bst": Release(
         "ryanoasis/nerd-fonts", r"(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)", "{tag}",
         urls=4),
-    # The binary and its three shell completions; the ARM binary stays paused.
+    # The binary and its three shell completions.
     "apps/tealdeer.bst": Release(
         "tealdeer-rs/tealdeer", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/",
-        urls=4, skip="aarch64"),
+        urls=4),
     "virt/open-vm-tools.bst": Release(
         "vmware/open-vm-tools",
         r"download/(?P<version>stable-[0-9.]+)/open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz",
@@ -207,19 +205,18 @@ RELEASES = {
         "download/{tag}/cava-{version}.tar", tag_pattern=r"[0-9]+\.[0-9]+\.[0-9]+"),
     # DMS: the QML source and the prebuilt Go CLI with its completions. The
     # greeter and the helper binaries come from sibling repos that release
-    # alongside it. ARM URLs stay paused.
+    # alongside it.
     "desktop/dms.bst": Release(
         "duxlabs-dev/dux-shell", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/",
-        urls=5, skip="arm64", note="review: QML changes against quickshell and dux-qt-base"),
+        urls=5, note="review: QML changes against quickshell and dux-qt-base"),
     "desktop/dms-greeter.bst": Release(
         "duxlabs-dev/dux-greeter", r"(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)", "{tag}",
-        urls=3, skip="arm64"),
+        urls=3),
     "desktop/dgop.bst": Release(
-        "duxlabs-dev/dux-gop", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/",
-        skip="arm64"),
+        "duxlabs-dev/dux-gop", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/"),
     "desktop/dsearch.bst": Release(
         "duxlabs-dev/dux-search", r"(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)", "{tag}",
-        urls=2, skip="arm64"),
+        urls=2),
     # Qt patch releases within the pinned minor series; the other Qt modules
     # take the same version in the same update.
     "desktop/qt6-base.bst": Release(
@@ -299,19 +296,11 @@ def version_key(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"[0-9]+", version))
 
 
-def selected(release: Release, url: str) -> bool:
-    # ARM is paused: preserve its URL as well as its checksum. Only the
-    # selected x86_64 asset (or an architecture-independent URL) advances.
-    if release.x86_asset_suffix and not url.endswith(release.x86_asset_suffix):
-        return False
-    return not (release.skip and re.search(release.skip, url))
-
-
 def pinned_version(text: str, release: Release) -> str:
     for url in re.findall(r"^\s*url:\s+(\S+)", text, re.MULTILINE):
-        if selected(release, url) and (match := re.search(release.pattern, url)):
+        if match := re.search(release.pattern, url):
             return match["version"]
-    raise ValueError(f"No selected source URL matches {release.pattern!r}")
+    raise ValueError(f"No source URL matches {release.pattern!r}")
 
 
 def rewrite_release(text: str, release: Release, tag: str, asset: str = "") -> tuple[str, str]:
@@ -327,8 +316,6 @@ def rewrite_release(text: str, release: Release, tag: str, asset: str = "") -> t
     def replace_value(match):
         nonlocal count
         key, value = match.group(2), match.group(3)
-        if key == "url" and not selected(release, value):
-            return match.group(0)
         found = {m.group("version") for m in re.finditer(release.pattern, value)}
         if len(found) != 1:
             raise ValueError(f"Expected one release version in {key}: {value}")
@@ -342,7 +329,7 @@ def rewrite_release(text: str, release: Release, tag: str, asset: str = "") -> t
     keys = "|".join(re.escape(key) for key in ("url", *release.keys))
     updated = re.sub(rf"^(\s*({keys}):\s+'?)([^'\s]+)", replace_value, text, flags=re.MULTILINE)
     if count != release.urls:
-        raise ValueError(f"Expected {release.urls} selected source URL(s) for "
+        raise ValueError(f"Expected {release.urls} source URL(s) for "
                          f"{release.repo or release.feed}, found {count}")
     return updated, ", ".join(dict.fromkeys(versions))
 

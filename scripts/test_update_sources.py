@@ -155,13 +155,11 @@ class RewriteTests(unittest.TestCase):
                 self.assertEqual(unchanged(updated), unchanged(original))
                 self.assertEqual(updater.rewrite_release(updated, release, tag, asset)[0], updated)
 
-    def test_multi_asset_release_moves_together_and_skips_paused_arm(self):
+    def test_multi_asset_release_moves_together(self):
         release = updater.RELEASES["apps/tealdeer.bst"]
         text = (REPOSITORY / "elements/apps/tealdeer.bst").read_text()
-        old = updater.pinned_version(text, release)
         updated, _ = updater.rewrite_release(text, release, "v99.88.77")
         self.assertEqual(updated.count("download/v99.88.77/"), 4)
-        self.assertIn(f"download/{old}/tealdeer-linux-aarch64-musl", updated)
         fonts = updater.RELEASES["fonts/nerd-fonts-symbols.bst"]
         text = (REPOSITORY / "elements/fonts/nerd-fonts-symbols.bst").read_text()
         self.assertEqual(updater.rewrite_release(text, fonts, "v99.88.77")[0].count("/v99.88.77/"), 4)
@@ -172,38 +170,6 @@ class RewriteTests(unittest.TestCase):
         for asset in ("", "open-vm-tools-1.2.3-4.tar.gz/../evil", "other-1.2.3-4.tar.gz"):
             with self.subTest(asset=asset), self.assertRaises(ValueError):
                 updater.rewrite_release(text, release, "stable-1.2.3", asset)
-
-    def test_older_arm_version_is_left_alone(self):
-        release = updater.RELEASES["apps/gum.bst"]
-        text = (REPOSITORY / "elements/apps/gum.bst").read_text()
-        urls = re.findall(r"url: (\S+)", text)
-        mixed = text.replace(urls[1], "github_files:charmbracelet/gum/releases/download/"
-                             "v0.1.0/gum_0.1.0_Linux_arm64.tar.gz")
-        updated, old = updater.rewrite_release(mixed, release, "v99.88.77")
-        self.assertNotIn("v0.1.0", old)
-        self.assertEqual(updated.count("download/v99.88.77/gum_99.88.77_"), 1)
-        self.assertIn("download/v0.1.0/gum_0.1.0_Linux_arm64.tar.gz", updated)
-
-    def test_every_arch_specific_release_preserves_arm_url_and_ref(self):
-        for element, release in updater.RELEASES.items():
-            if not release.x86_asset_suffix:
-                continue
-            with self.subTest(element=element):
-                original = (REPOSITORY / "elements" / element).read_text()
-                updated, _ = updater.rewrite_release(original, release, "v99.88.77")
-                arm_block = re.search(r'(?m)^  - arch == "aarch64":\n(?:^ {4,}[^\n]*\n)+', original)[0]
-                self.assertIn(arm_block, updated)
-                original_urls = re.findall(r"url: (\S+)", original)
-                updated_urls = re.findall(r"url: (\S+)", updated)
-                self.assertEqual(sum(a != b for a, b in zip(original_urls, updated_urls)), 1)
-
-    def test_up_to_date_x86_with_older_arm_is_a_noop(self):
-        release = updater.RELEASES["apps/gum.bst"]
-        text = (REPOSITORY / "elements/apps/gum.bst").read_text()
-        text, _ = updater.rewrite_release(text, release, "v99.88.77")
-        updated, old = updater.rewrite_release(text, release, "v99.88.77")
-        self.assertEqual(updated, text)
-        self.assertEqual(old, "v99.88.77")
 
     def test_bad_tags_and_changed_url_layout_fail_closed(self):
         release = updater.RELEASES["apps/gum.bst"]
@@ -365,15 +331,14 @@ class CliTests(unittest.TestCase):
                 for name in ("elements", "patches") for p in (self.root / name).rglob("*")
                 if p.is_file()}
 
-    def test_release_tracks_only_x86_and_records_untouched_arm(self):
+    def test_release_tracks_x86_and_records_the_update(self):
         path = self.root / "elements/apps/gum.bst"
-        arm_block = re.search(r'(?m)^  - arch == "aarch64":\n(?:^ {4,}[^\n]*\n)+', path.read_text())[0]
         result = self.cli("--element", "apps/gum.bst", "--record-dir", "tracked")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls()
         self.assertEqual(calls[0][0:2], ["gh", "api"])
         self.assertEqual([c[c.index("arch") + 1] for c in calls[1:]], ["x86_64"])
-        self.assertIn(arm_block, path.read_text())
+        self.assertIn("download/v99.88.77/gum_99.88.77_Linux_x86_64", path.read_text())
         meta = json.loads((self.root / "tracked/meta/gum.json").read_text())
         self.assertIn("v99.88.77", meta["title"])
         self.assertEqual((self.root / "tracked/files/elements/apps/gum.bst").read_bytes(),
@@ -416,14 +381,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertFalse((self.root / "tracked/meta").exists())
 
-    def test_oci_source_tracks_only_x86_without_release_lookup(self):
-        path = self.root / "elements/apps/brew-tarball.bst"
-        arm_block = re.search(r'(?m)^  - arch == "aarch64":\n(?:^ {4,}[^\n]*\n)+', path.read_text())[0]
+    def test_oci_source_tracks_x86_without_release_lookup(self):
         result = self.cli("--element", "apps/brew-tarball.bst")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.calls()), 1)
         self.assertEqual([c[c.index("arch") + 1] for c in self.calls()], ["x86_64"])
-        self.assertIn(arm_block, path.read_text())
         self.assertFalse((self.root / "tracked/meta").exists())
 
     def test_unchanged_release_does_not_track(self):
@@ -677,18 +639,6 @@ class GhosttyZigTests(unittest.TestCase):
             with self.subTest(index=bad), self.assertRaises(ValueError):
                 self.gen.zig_for("0.19.0", bad)
 
-    def test_only_the_x86_zig_pin_moves(self):
-        text = (REPOSITORY / "elements/apps/zig.bst").read_text()
-        arm = re.search(r'(?m)^  - arch == "aarch64":\n(?:^ {4,}[^\n]*\n)+', text)[0]
-        updated = self.gen.pin_zig(text, "9.8.7", "f" * 64)
-        self.assertIn("url: ziglang:download/9.8.7/zig-x86_64-linux-9.8.7.tar.xz\n      ref: " + "f" * 64,
-                      updated)
-        self.assertIn(arm, updated)
-        with self.assertRaises(ValueError):
-            self.gen.pin_zig("kind: manual\n", "9.8.7", "f" * 64)
-
-
-class WiringTests(unittest.TestCase):
     def test_ci_uses_shared_updater_and_keeps_partial_artifacts(self):
         text = (REPOSITORY / ".github/workflows/track-bst-sources.yml").read_text()
         self.assertIn("python3 scripts/update_sources.py --matrix", text)

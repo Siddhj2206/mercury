@@ -5,13 +5,8 @@ kind: manual
 
 sources:
 - kind: remote
-  (?):
-  - arch == "x86_64":
-      url: https://github.com/duxlabs-dev/dux-gop/releases/download/v2.1.1/dgop-linux-amd64.gz
-      ref: e71a573bc7df42c0fbb0e8975383226f3772638e17437cca936a9786df57e1d8
-  - arch == "aarch64":
-      url: https://github.com/duxlabs-dev/dux-gop/releases/download/v2.1.1/dgop-linux-arm64.gz
-      ref: 51fba8f18404fab54e89a4ae6933b8cf2cf96db1c1c57812008755523c64adc6
+  url: https://github.com/duxlabs-dev/dux-gop/releases/download/v2.1.1/dgop-linux-amd64.gz
+  ref: e71a573bc7df42c0fbb0e8975383226f3772638e17437cca936a9786df57e1d8
   directory: bin
 
 build-depends:
