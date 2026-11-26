@@ -41,11 +41,12 @@ export OCI_IMAGE_VERSION := env("OCI_IMAGE_VERSION", "")
 #        BST_FLAGS="--config /src/buildstream-ci.conf" just bst build oci/mercury.bst
 [group('build')]
 [doc('Run bst inside the pinned bst2 container')]
+[positional-arguments]
 bst *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ -n "${BST_RUNNER:-}" ]; then
-        exec "$BST_RUNNER" {{ARGS}}
+        exec "$BST_RUNNER" "$@"
     fi
     mkdir -p "${HOME}/.cache/buildstream"
     if [ -n "${BST_FLAGS_OVERRIDE:-}" ]; then
@@ -77,7 +78,7 @@ bst *ARGS:
         -v "${HOME}/.cache/buildstream:/root/.cache/buildstream:rw" \
         -w /src \
         "{{bst2_image}}" \
-        bash -c 'bst --colors "$@"' -- ${EFFECTIVE_BST_FLAGS} {{ARGS}}
+        bash -c 'bst --colors "$@"' -- ${EFFECTIVE_BST_FLAGS} "$@"
 
 # Mercury's artifact cache: a localhost BuildStream remote (Remote Asset +
 # CAS) that stores one pack per artifact in ghcr. It pulls lazily, banks each
