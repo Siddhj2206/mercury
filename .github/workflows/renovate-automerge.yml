@@ -23,8 +23,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # PRs labeled `build` change build tooling (bst2, bcvk): they wait
+          # for the full build and a person, not just Validate.
           for pr in $(gh pr list --repo "$GITHUB_REPOSITORY" \
-              --search "head:renovate/" \
+              --search "head:renovate/ -label:build" \
               --json number --jq '.[].number'); do
             gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --auto --squash \
               || echo "::warning::could not enable auto-merge on PR $pr"

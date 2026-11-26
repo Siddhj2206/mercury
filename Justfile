@@ -13,9 +13,10 @@ export secure_boot_signing := env("BUILD_SECURE_BOOT_SIGNING", "false")
 export base_dir := env("BUILD_BASE_DIR", ".")
 export filesystem := env("BUILD_FILESYSTEM", "btrfs")
 
-# BuildStream container image used by local runs and CI.
-# Leave it unset to use the upstream image default instead of a repo-local digest pin.
-export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2")
+# BuildStream container image used by local runs and CI, pinned by digest.
+# Renovate proposes bumps (.github/renovate.json5); a new BuildStream can
+# change cache keys, so a bump runs the full build before it lands.
+export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest@sha256:1fd500d753dc87d74bfd53c10d6bd45be1ecfe078952db6c576f5534a44185db")
 
 # VM settings
 export vm_ram := env("VM_RAM", "8192")

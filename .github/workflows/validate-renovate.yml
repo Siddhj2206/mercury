@@ -19,6 +19,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # OWNER TODO: pin renovate to an exact version once the config settles.
+      # Renovate bumps this pin itself (custom manager in renovate.json5).
       - name: Validate renovate.json5
-        run: npx --yes --package renovate renovate-config-validator .github/renovate.json5
+        run: npx --yes --package renovate@44.263.5 renovate-config-validator --strict .github/renovate.json5

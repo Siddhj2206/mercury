@@ -20,7 +20,8 @@ from pathlib import Path
 from scripts import ownership_metadata as metadata
 
 REPO = Path(__file__).resolve().parents[1]
-RUNNER = os.environ.get("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2")
+# The Justfile exports the pinned image as bst2_image; BST2_IMAGE overrides it.
+RUNNER = os.environ.get("BST2_IMAGE") or os.environ.get("bst2_image", "")
 
 
 @unittest.skipUnless(os.environ.get("MERCURY_OWNERSHIP_EXPORT_TEST") == "1", "explicit sudo/Podman fixture")

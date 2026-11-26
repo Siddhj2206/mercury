@@ -23,9 +23,6 @@ concurrency:
   group: mercury-source-track
   cancel-in-progress: false
 
-env:
-  BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2
-
 # Every non-junction update lands in ONE bundle PR (auto/track-bundle).
 # Always run a full tracking pass: a partial pass would drop pending updates.
 # Source selection and update logic are shared with `just update-sources`.
@@ -64,7 +61,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Pull BuildStream container image
-        run: podman pull "$BST2_IMAGE"
+        run: podman pull "$(just --evaluate bst2_image)"
 
       - name: Track sources with BuildStream
         env:
@@ -201,7 +198,7 @@ jobs:
           tool: just
 
       - name: Pull BuildStream container image
-        run: podman pull "$BST2_IMAGE"
+        run: podman pull "$(just --evaluate bst2_image)"
 
       - name: Track gnome-build-meta, derive freedesktop-sdk and plugin pins from it
         run: just update-sources --group core-junctions

@@ -20,7 +20,8 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-RUNNER = os.environ.get("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2")
+# The Justfile exports the pinned image as bst2_image; BST2_IMAGE overrides it.
+RUNNER = os.environ.get("BST2_IMAGE") or os.environ.get("bst2_image", "")
 
 
 def cleanup_resources(state, containers, output, cache, refs, fingerprints):

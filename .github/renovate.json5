@@ -1,12 +1,52 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   // Renovate PRs target main — mercury has a single :latest stream.
-  // BuildStream sources are tracked separately by track-bst-sources.yml, so
-  // Renovate is limited to GitHub Actions pins.
+  // BuildStream sources are tracked separately by track-bst-sources.yml
+  // (`bst source track` re-pins checksums and cargo sources, which Renovate
+  // cannot). Renovate covers everything outside BuildStream: GitHub Actions
+  // pins, the bst2 container, and the bcvk release binary.
   "baseBranchPatterns": ["main"],
   "branchPrefix": "renovate/",
 
-  "enabledManagers": ["github-actions"],
+  "enabledManagers": ["github-actions", "custom.regex"],
+
+  "customManagers": [
+    {
+      // The bst2 image publishes commit-sha tags plus `latest`; follow
+      // `latest` and pin it by digest. A new BuildStream can change cache
+      // keys, so these PRs never auto-merge (see packageRules).
+      "customType": "regex",
+      "description": "bst2 container image",
+      "managerFilePatterns": [
+        "/^Justfile$/",
+        "/^\\.github/workflows/track-bst-sources\\.yml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>registry\\.gitlab\\.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      // github-release-attachments finds the asset whose sha256 matches
+      // BCVK_SHA256 and re-hashes the same asset in the new release.
+      "customType": "regex",
+      "description": "bcvk release binary",
+      "managerFilePatterns": ["/^\\.github/workflows/build\\.yml$/"],
+      "matchStrings": [
+        "BCVK_VERSION: (?<currentValue>v[\\d.]+)\\s+BCVK_SHA256: (?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "bootc-dev/bcvk",
+      "datasourceTemplate": "github-release-attachments"
+    },
+    {
+      "customType": "regex",
+      "description": "renovate-config-validator",
+      "managerFilePatterns": ["/^\\.github/workflows/validate-renovate\\.yml$/"],
+      "matchStrings": ["--package renovate@(?<currentValue>[\\d.]+)"],
+      "depNameTemplate": "renovate",
+      "datasourceTemplate": "npm"
+    }
+  ],
 
   "packageRules": [
     {
@@ -14,6 +54,19 @@
       "matchManagers": ["github-actions"],
       "matchDepTypes": ["action"],
       "pinDigests": true
+    },
+    {
+      "description": "Renovate releases daily; check the validator weekly",
+      "matchDepNames": ["renovate"],
+      "schedule": ["* * * * 1"]
+    },
+    {
+      "description": "Build tooling changes what CI builds with: run the full build, and a person merges after it is green (renovate-automerge.yml skips `build` PRs)",
+      "matchDepNames": [
+        "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2",
+        "bootc-dev/bcvk"
+      ],
+      "addLabels": ["build"]
     }
   ]
 }
