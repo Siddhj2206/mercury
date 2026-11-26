@@ -53,6 +53,15 @@
       "datasourceTemplate": "docker"
     },
     {
+      "customType": "regex",
+      "description": "Trivy image in the vulnerability scan",
+      "managerFilePatterns": ["/^\\.github/workflows/vulnerability-scan\\.yml$/"],
+      "matchStrings": [
+        "docker\\.io/(?<depName>aquasec/trivy):(?<currentValue>[\\d.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
       // Any pinned tool version under a `# renovate: datasource=... depName=...`
       // comment in a workflow, e.g. zizmor and renovate-config-validator.
       "customType": "regex",
