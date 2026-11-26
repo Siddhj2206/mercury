@@ -23,26 +23,37 @@ to the dakota maintainers.
 - System libraries and toolchain from freedesktop-sdk, desktop stack from
   gnome-build-meta — no RPMs, no Containerfile, no dnf
 - Baseline x86-64 builds that reuse GNOME OS and freedesktop-sdk artifacts
-- systemd-boot as the bootloader, with optional Secure Boot signing
-- Atomic updates via `bootc` — rebase, rollback, and pin from the registry
+- systemd-boot, Secure Boot signed, on bootc's composefs backend
+- Atomic image updates via `bootc`, pinned or rolled back by tag
 
 ## Install / update
 
-```bash
-# On any bootc system:
-bootc switch ghcr.io/siddhj2206/mercury:latest
+Mercury uses bootc's composefs backend, not ostree
+([ADR 0001](docs/adr/0001-sealed-uki-boot.md)). bootc cannot move an
+ostree-backed install to composefs, so `bootc switch` from another bootc
+image does not work: install fresh, onto a btrfs root.
 
-# Later:
+```bash
+# Install to a disk from any machine with podman (wipes the disk):
+sudo podman run --rm --privileged --pid=host \
+    -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
+    --security-opt label=type:unconfined_t \
+    ghcr.io/siddhj2206/mercury:latest \
+    bootc install to-disk --wipe /dev/sdX
+
+# Then, on the installed system:
 bootc upgrade
 ```
 
 Images publish as `:latest` plus an immutable `:VERSION.DATE` tag per build;
-a `:<commit-sha>` tag is kept for exact reproduction.
+a `:<commit-sha>` tag is kept for exact reproduction. Roll back by switching
+to a dated tag: the composefs backend has no automatic rollback yet.
 
 ## Secure Boot
 
-Secure Boot signing is wired through the BuildStream graph; enrolling the
-vendor key is opt-in on the installed system.
+CI signs the kernel, its modules, systemd-boot and fwupd's EFI loader with
+Mercury's Secure Boot key, and boots through Fedora's shim. Enrolling the
+key is opt-in on the installed system (`mercury-secure-boot`).
 
 ## Verify
 
@@ -52,9 +63,10 @@ the exact `cosign verify` invocation.
 ## Building
 
 ```bash
-just build            # BST build of oci/mercury.bst
-just export            # export the OCI image into podman
-just boot-test        # boot smoke test in an ephemeral VM
+just build                     # BST build of oci/mercury.bst
+just export                    # export the OCI image into podman
+just boot-test                 # boot smoke test in an ephemeral VM
+just generate-bootable-image   # install to bootable.raw; boot it with just boot-vm
 ```
 
 Requires podman, just, ~100 GB disk. See [AGENTS.md](AGENTS.md) for the full
