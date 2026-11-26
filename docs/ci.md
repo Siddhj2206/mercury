@@ -10,6 +10,7 @@ with this page.
 | `validate.yml` | PRs and pushes to `main`, merge queue | Script checks, patch drift, BST element graph, zizmor workflow lint |
 | `build.yml` | Relevant pushes to `main`, `build`-labeled same-repo PRs, manual, self-dispatched continuations | Parallel BST slice builds (main) → BST image build → export → chunkify → lint → boot test; on main also Secure-Boot sign, push `:sha`, keyless cosign sign+verify, tag `:latest` and `:VERSION.DATE` |
 | `track-bst-sources.yml` | Daily schedule, manual | Track source pins; opens bundle PRs and core-junction PRs |
+| `prune-bst-cache.yml` | Weekly schedule, manual (report only unless `delete`) | Deletes cache packs older than 30 days outside the image's closure |
 | `vulnerability-scan.yml` | Weekly schedule, manual | Trivy scan of `:latest`, results to code scanning |
 | `scorecard.yml` | Weekly schedule, pushes to `main` | OpenSSF Scorecard supply-chain analysis |
 | `validate-renovate.yml` | Changes to `renovate.json5` | Config validation |
@@ -88,10 +89,12 @@ a public cache costs minutes of retries.
 `just test-cache-proxy` runs the proxy against an in-process fake registry
 inside the bst2 container; `validate.yml` runs it on every PR.
 
-Packs are never pruned yet. Public ghcr storage is free; when a retention
-policy is needed it must keep every artifact in the current
-`oci/mercury.bst` closure, not just those a recent run touched, because a
-run that finds the final image cached never touches its inputs.
+`prune-bst-cache.yml` keeps every artifact in the current
+`oci/mercury.bst` closure (both values of `secure_boot_signing`), not just
+those a recent run touched, because a run that finds the final image cached
+never touches its inputs. It deletes versions older than 30 days with no
+live tag, using `CACHE_CLEANUP_TOKEN`, and refuses to run when the closure
+looks incomplete or more than half the cache would go.
 
 ## Secrets and variables
 
