@@ -43,6 +43,16 @@
       "datasourceTemplate": "github-release-attachments"
     },
     {
+      // The cosign image `mercury verify` runs on installed systems.
+      "customType": "regex",
+      "description": "cosign image in the mercury CLI",
+      "managerFilePatterns": ["/^files/system/shared/usr/share/mercury/justfile$/"],
+      "matchStrings": [
+        "(?<depName>ghcr\\.io/sigstore/cosign/cosign):(?<currentValue>v[\\d.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
       // Any pinned tool version under a `# renovate: datasource=... depName=...`
       // comment in a workflow, e.g. zizmor and renovate-config-validator.
       "customType": "regex",
@@ -67,10 +77,11 @@
       "schedule": ["* * * * 1"]
     },
     {
-      "description": "Build tooling changes what CI builds with: run the full build, and a person merges after it is green",
+      "description": "Build tooling and image contents: run the full build, and a person merges after it is green",
       "matchDepNames": [
         "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2",
-        "bootc-dev/bcvk"
+        "bootc-dev/bcvk",
+        "ghcr.io/sigstore/cosign/cosign"
       ],
       "addLabels": ["build"],
       "automerge": false
