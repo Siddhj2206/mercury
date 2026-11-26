@@ -1364,6 +1364,8 @@ boot-test: _ensure-bcvk
         "systemd-oomd:systemctl is-active systemd-oomd.service"
         # -d follows the link: a dangling DCommon (a missing submodule) fails.
         "dms-dcommon:test -d /usr/share/quickshell/dms/DCommon"
+        # Tools Mercury's own scripts call (mercury CLI, swapfile init).
+        "script-tools:command -v jq zstd chattr mkswap"
     )
 
     PASS=0
