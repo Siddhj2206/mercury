@@ -1,0 +1,5 @@
+rules:
+  # `$/` self-repository syntax is newer than the pinned runner tooling;
+  # local `./.github/actions/...` paths resolve to the same checkout.
+  self-repository:
+    disable: true

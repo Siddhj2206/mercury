@@ -7,13 +7,25 @@ with this page.
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `validate.yml` | PRs and pushes to `main`, merge queue | Script checks, patch drift, BST element graph |
+| `validate.yml` | PRs and pushes to `main`, merge queue | Script checks, patch drift, BST element graph, zizmor workflow lint |
 | `build.yml` | Relevant pushes to `main`, `build`-labeled same-repo PRs, manual, self-dispatched continuations | Parallel BST slice builds (main) → BST image build → export → chunkify → lint → boot test; on main also Secure-Boot sign, push `:sha`, keyless cosign sign+verify, tag `:latest` and `:VERSION.DATE` |
 | `track-bst-sources.yml` | Daily schedule, manual | Track source pins; opens bundle PRs and core-junction PRs |
 | `vulnerability-scan.yml` | Weekly schedule, manual | Trivy scan of `:latest`, results to code scanning |
 | `scorecard.yml` | Weekly schedule, pushes to `main` | OpenSSF Scorecard supply-chain analysis |
 | `validate-renovate.yml` | Changes to `renovate.json5` | Config validation |
-| `renovate-automerge.yml` | Validate success | Enables auto-merge on `renovate/*` PRs |
+
+## Updates
+
+| What | Updated by | Lands |
+|---|---|---|
+| GitHub Actions pins, zizmor, renovate-config-validator | Renovate | Renovate merges once every check is green |
+| bst2 image digest (`Justfile`), bcvk release (`build.yml`) | Renovate | Labeled `build`; a person merges after the full build is green |
+| BuildStream sources, junctions | `track-bst-sources.yml` | Bundle and core-junction PRs |
+
+Renovate covers versions outside BuildStream; it cannot re-pin source
+checksums, regenerate cargo sources, or check patch queues, which
+`bst source track` does. A workflow tool version pinned under a
+`# renovate: datasource=... depName=...` comment is picked up automatically.
 
 ## Stream model
 

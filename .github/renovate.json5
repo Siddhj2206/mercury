@@ -10,6 +10,13 @@
 
   "enabledManagers": ["github-actions", "custom.regex"],
 
+  // Renovate merges its own PRs once every check on the branch is green
+  // (no branch protection needed), except those labeled `build` below.
+  // A release must be three days old before Renovate proposes it.
+  "automerge": true,
+  "automergeType": "pr",
+  "minimumReleaseAge": "3 days",
+
   "customManagers": [
     {
       // The bst2 image publishes commit-sha tags plus `latest`; follow
@@ -17,10 +24,7 @@
       // keys, so these PRs never auto-merge (see packageRules).
       "customType": "regex",
       "description": "bst2 container image",
-      "managerFilePatterns": [
-        "/^Justfile$/",
-        "/^\\.github/workflows/track-bst-sources\\.yml$/"
-      ],
+      "managerFilePatterns": ["/^Justfile$/"],
       "matchStrings": [
         "(?<depName>registry\\.gitlab\\.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
@@ -39,12 +43,14 @@
       "datasourceTemplate": "github-release-attachments"
     },
     {
+      // Any pinned tool version under a `# renovate: datasource=... depName=...`
+      // comment in a workflow, e.g. zizmor and renovate-config-validator.
       "customType": "regex",
-      "description": "renovate-config-validator",
-      "managerFilePatterns": ["/^\\.github/workflows/validate-renovate\\.yml$/"],
-      "matchStrings": ["--package renovate@(?<currentValue>[\\d.]+)"],
-      "depNameTemplate": "renovate",
-      "datasourceTemplate": "npm"
+      "description": "Annotated tool versions in workflows",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+: \"?(?<currentValue>[^\\s\"]+)\"?"
+      ]
     }
   ],
 
@@ -61,12 +67,13 @@
       "schedule": ["* * * * 1"]
     },
     {
-      "description": "Build tooling changes what CI builds with: run the full build, and a person merges after it is green (renovate-automerge.yml skips `build` PRs)",
+      "description": "Build tooling changes what CI builds with: run the full build, and a person merges after it is green",
       "matchDepNames": [
         "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2",
         "bootc-dev/bcvk"
       ],
-      "addLabels": ["build"]
+      "addLabels": ["build"],
+      "automerge": false
     }
   ]
 }

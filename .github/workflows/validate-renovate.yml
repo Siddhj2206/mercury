@@ -18,7 +18,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      # Renovate bumps this pin itself (custom manager in renovate.json5).
       - name: Validate renovate.json5
-        run: npx --yes --package renovate@44.263.5 renovate-config-validator --strict .github/renovate.json5
+        env:
+          # renovate: datasource=npm depName=renovate
+          RENOVATE_VERSION: 44.263.5
+        run: npx --yes --package "renovate@${RENOVATE_VERSION}" renovate-config-validator --strict .github/renovate.json5

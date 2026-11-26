@@ -15,7 +15,7 @@ on:
           - bundle
           - core-junctions
 
-permissions: read-all
+permissions: {}
 
 # Tracking resolves refs and stages patched sources to check their patches,
 # but never builds or publishes. Keep it independent of build concurrency.
@@ -31,11 +31,15 @@ jobs:
   tracking-matrix:
     if: github.event_name != 'workflow_dispatch' || inputs.group != 'core-junctions'
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Read shared source list
         id: matrix
         run: |
@@ -59,6 +63,8 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Pull BuildStream container image
         run: podman pull "$(just --evaluate bst2_image)"
@@ -109,6 +115,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Just
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
@@ -143,7 +151,8 @@ jobs:
       # checks, or swap in a GitHub App token (actions/create-github-app-token)
       # like upstream dakota did.
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # The job pushes its branch with these credentials and uploads no artifacts.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 # zizmor: ignore[artipacked]
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -187,7 +196,8 @@ jobs:
       github.event_name == 'schedule'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # The job pushes its branch with these credentials and uploads no artifacts.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 # zizmor: ignore[artipacked]
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
