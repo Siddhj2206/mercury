@@ -473,12 +473,13 @@ clean:
     rm -f bootable.raw .ovmf-vars.fd
     rm -rf .build-out
 
+# -it only with a terminal: CI has none, and podman refuses -t without one.
 [group('build')]
 [doc('Run a bootc command from the built image (privileged)')]
 bootc *ARGS:
     sudo podman run \
         --rm --privileged --pid=host \
-        -it \
+        $([ -t 0 ] && echo -it) \
         -v /var/lib/containers:/var/lib/containers \
         -v /dev:/dev \
         -v "{{base_dir}}:/data" \
