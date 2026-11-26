@@ -1361,6 +1361,9 @@ boot-test: _ensure-bcvk
         "graphical.target:systemctl is-active graphical.target"
         "bootc:bootc status"
         "no-zram:test ! -e /sys/block/zram0"
+        "systemd-oomd:systemctl is-active systemd-oomd.service"
+        # -d follows the link: a dangling DCommon (a missing submodule) fails.
+        "dms-dcommon:test -d /usr/share/quickshell/dms/DCommon"
     )
 
     PASS=0
