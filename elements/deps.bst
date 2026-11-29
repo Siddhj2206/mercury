@@ -26,6 +26,10 @@ depends:
   - system/networkmanager-polkit.bst
   - system/nfs-utils.bst
   - freedesktop-sdk.bst:components/which.bst
+  # sshd's privilege-separation user, /var/empty and sshd.service (preset
+  # disabled). The openssh element ships sshd without them; without the
+  # user, every sshd (including systemd-ssh-generator's) exits at once.
+  - freedesktop-sdk.bst:components/openssh-systemd.bst
   # Things missing from the base image
   - gnome-build-meta.bst:core-deps/fwupd.bst
 
