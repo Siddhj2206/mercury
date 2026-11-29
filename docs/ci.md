@@ -109,7 +109,9 @@ to a file for the signing pass and removed in an `if: always()` step.
 
 ## Third-party actions
 
-All non-GitHub actions are pinned to full commit SHAs with a version comment;
-the `no-floating-action-tags` pre-commit hook enforces it. Trivy runs as a
+Every action is pinned to a full commit SHA with a version comment;
+the `no-floating-action-tags` pre-commit hook enforces it. The comment names
+the exact release (`# v2.90.11`, not `# v2`): zizmor's online audit fails
+Validate as soon as a floating major tag moves past the pinned commit. Trivy runs as a
 container image instead of an action for the same reason (pin its digest to
 make it fully immutable).
