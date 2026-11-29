@@ -1355,6 +1355,29 @@ boot-test: _ensure-bcvk
     done
     echo "==> SSH up after ~$((SECONDS - START))s"
 
+    # SSH comes up at ssh-access.target, before the boot transaction
+    # finishes (brew-setup alone holds multi-user.target for ~25s), so wait
+    # for systemd to leave "starting" before checking targets.
+    STATE=starting
+    until [ -n "$STATE" ] && [ "$STATE" != starting ] && [ "$STATE" != initializing ]; do
+        if [ $((SECONDS - START)) -ge "$TIMEOUT" ]; then
+            echo "FAIL: boot did not finish within ${TIMEOUT}s" >&2
+            vm_ssh systemctl list-jobs --no-pager || true
+            exit 1
+        fi
+        sleep 5
+        STATE=$(vm_ssh systemctl is-system-running 2>/dev/null || true)
+    done
+    echo "==> Boot finished after ~$((SECONDS - START))s: ${STATE}"
+    vm_ssh systemctl --failed --no-pager --no-legend || true
+    # greetd's greeter writes its pre-compositor errors to tty1, which the
+    # logs never see; run it once by hand to capture them.
+    if ! vm_ssh 'loginctl list-sessions --no-legend | grep -q " greeter "'; then
+        echo "==> greeter has no session; running it by hand:"
+        vm_ssh 'ls -ld /var/cache/dms-greeter /var/lib/greeter; getent passwd greeter;
+            timeout 20 runuser -u greeter -- dms-greeter --command niri 2>&1 | tail -n 30' || true
+    fi
+
     # Check services
     echo "==> Checking critical services..."
     CHECKS=(
