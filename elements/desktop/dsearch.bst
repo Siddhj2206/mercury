@@ -29,5 +29,10 @@ config:
   install-commands:
   - gunzip -c bin/dsearch-linux-*.gz > dsearch
   - install -Dm755 dsearch "%{install-root}%{bindir}/dsearch"
-  - install -Dm644 conf/dsearch.service "%{install-root}%{indep-libdir}/systemd/user/dsearch.service"
+  # Upstream's unit runs /usr/local/bin/dsearch; point it at %{bindir} and
+  # fail the build if a new release changes the line.
+  - |
+    sed 's|^ExecStart=/usr/local/bin/dsearch |ExecStart=%{bindir}/dsearch |' conf/dsearch.service > dsearch.service
+    grep -qx 'ExecStart=%{bindir}/dsearch serve' dsearch.service
+    install -Dm644 dsearch.service "%{install-root}%{indep-libdir}/systemd/user/dsearch.service"
   - "%{install-extra}"
