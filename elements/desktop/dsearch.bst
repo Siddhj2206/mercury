@@ -17,6 +17,8 @@ build-depends:
 - build-tools/sandbox-tools.bst
 - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
 - freedesktop-sdk.bst:components/gzip.bst
+- freedesktop-sdk.bst:components/sed.bst
+- freedesktop-sdk.bst:components/grep.bst
 
 depends:
 - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
