@@ -698,6 +698,23 @@ install-test $base_dir=base_dir:
         exit 1
     fi
 
+    # Read every composefs object on the host before booting: fs-verity
+    # turns a corrupted block into EIO, which separates install-time damage
+    # from damage the installed system does at runtime.
+    echo "==> Verifying composefs objects on the installed disk..."
+    lo=$(sudo losetup -f --show -P -r "$disk")
+    mnt=$(mktemp -d)
+    if sudo mount -o ro "${lo}p3" "$mnt"; then
+        total=$(sudo find "$mnt" -path '*/composefs/objects/*' -type f | wc -l)
+        bad=$(sudo find "$mnt" -path '*/composefs/objects/*' -type f -print0 \
+            | sudo xargs -0 -r -n 256 cat 2>&1 >/dev/null | grep -c 'Input/output error' || true)
+        echo "    ${total} objects, ${bad} unreadable"
+        sudo umount "$mnt"
+    else
+        echo "    could not mount ${lo}p3" >&2
+    fi
+    sudo losetup -d "$lo"; rmdir "$mnt"
+
     code=""; vsrc=""
     for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd; do
         [ -e "$c" ] && { code="$c"; break; }
@@ -1398,12 +1415,10 @@ boot-test: _ensure-bcvk
     echo "==> Boot finished after ~$((SECONDS - START))s: ${STATE}"
     vm_ssh systemctl --failed --no-pager --no-legend || true
     # greetd's greeter writes its pre-compositor errors to tty1, which the
-    # logs never see; run it once by hand to capture them.
+    # logs never see; dump that screen from the VT's text buffer.
     if vm_ssh systemctl is-failed --quiet greetd.service; then
-        echo "==> greetd failed; running the greeter by hand:"
-        vm_ssh 'ls -ld /var/cache/dms-greeter /var/lib/greeter; getent passwd greeter;
-            systemd-run --pipe --wait -p User=greeter -p RuntimeMaxSec=20 \
-                dms-greeter --command niri 2>&1 | tail -n 30' || true
+        echo "==> greetd failed; tty1 shows:"
+        vm_ssh 'cols=$(stty -F /dev/tty1 size | cut -d" " -f2); fold -w "$cols" /dev/vcs1 | sed "s/ *$//" | grep -v "^$"' || true
     fi
 
     # Check services
