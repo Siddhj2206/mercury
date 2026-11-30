@@ -474,6 +474,10 @@ clean:
     rm -rf .build-out
 
 # -it only with a terminal: CI has none, and podman refuses -t without one.
+# The host's udev database gives lsblk the partition types of a freshly
+# partitioned disk; without it bootc falls back to `blkid -p`, which finds
+# nothing on the still-empty root partition and to-disk aborts with
+# "root partition 3 has type <none>". bootc's own install tests mount it too.
 [group('build')]
 [doc('Run a bootc command from the built image (privileged)')]
 bootc *ARGS:
@@ -482,6 +486,7 @@ bootc *ARGS:
         $([ -t 0 ] && echo -it) \
         -v /var/lib/containers:/var/lib/containers \
         -v /dev:/dev \
+        $([ -d /run/udev/data ] && echo -v /run/udev:/run/udev:ro) \
         -v "{{base_dir}}:/data" \
         --security-opt label=type:unconfined_t \
         "{{image_name}}:{{image_tag}}" bootc {{ARGS}}
