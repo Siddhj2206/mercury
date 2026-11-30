@@ -5,6 +5,11 @@ sources:
   url: github:bootc-dev/bootc.git
   track: v*
   ref: v1.17.3-0-g6d7893f2dbdd289a4a04a5727e4df29433d43024
+# freedesktop-sdk's lsblk has no libudev, so it reports no type for a
+# partition without a filesystem; read missing types from sfdisk so
+# `bootc install to-disk` can find the root partition it just created.
+- kind: patch
+  path: patches/bootc/0001-blockdev-read-missing-partition-types-from-sfdisk.patch
 - kind: cargo2
   ref:
   - kind: registry

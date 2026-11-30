@@ -1,0 +1,81 @@
+diff --git a/crates/blockdev/src/blockdev.rs b/crates/blockdev/src/blockdev.rs
+index 1906efa0..745e5af6 100644
+--- a/crates/blockdev/src/blockdev.rs
++++ b/crates/blockdev/src/blockdev.rs
+@@ -44,6 +44,47 @@ fn have_udev() -> bool {
+ /// Returns `Ok(empty map)` if blkid exits with code 2 (no tags found,
+ /// e.g. the device is a whole disk). Other non-zero exits are propagated
+ /// as errors.
++/// Map each partition node of `dev` to its partition type, read from the
++/// partition table with `sfdisk -J`. GPT types are lowercased GUIDs and MBR
++/// types are `0x`-prefixed, matching lsblk's PARTTYPE.
++fn sfdisk_partition_types(dev: &str) -> Result<HashMap<String, String>> {
++    #[derive(Deserialize)]
++    struct Output {
++        partitiontable: Table,
++    }
++    #[derive(Deserialize)]
++    struct Table {
++        label: String,
++        partitions: Option<Vec<Partition>>,
++    }
++    #[derive(Deserialize)]
++    struct Partition {
++        node: String,
++        #[serde(rename = "type")]
++        parttype: String,
++    }
++    let output: Output = Command::new("sfdisk")
++        .arg("-J")
++        .arg(dev)
++        .log_debug()
++        .run_and_parse_json()?;
++    let mbr = output.partitiontable.label == "dos";
++    Ok(output
++        .partitiontable
++        .partitions
++        .unwrap_or_default()
++        .into_iter()
++        .map(|p| {
++            let parttype = if mbr {
++                format!("0x{}", p.parttype.to_ascii_lowercase())
++            } else {
++                p.parttype.to_ascii_lowercase()
++            };
++            (p.node, parttype)
++        })
++        .collect())
++}
++
+ fn blkid_probe(dev: &str) -> Result<HashMap<String, String>> {
+     let mut cmd = Command::new("blkid");
+     cmd.args(["-p", "-o", "export"]).arg(dev);
+@@ -367,6 +408,28 @@ impl Device {
+                 self.pttype = props.get("PTTYPE").cloned();
+             }
+         }
++        // lsblk built without libudev, and `blkid -p`, probe partitions with
++        // libblkid, which reports no PART_ENTRY_TYPE for a partition that has
++        // no filesystem yet (as right after partitioning). Read any missing
++        // partition types from the disk's partition table instead.
++        if self.partn.is_none()
++            && self
++                .children
++                .iter()
++                .flatten()
++                .any(|c| c.partn.is_some() && c.parttype.is_none())
++        {
++            match sfdisk_partition_types(&self.path()) {
++                Ok(types) => {
++                    for child in self.children.iter_mut().flatten() {
++                        if child.parttype.is_none() {
++                            child.parttype = types.get(&child.path()).cloned();
++                        }
++                    }
++                }
++                Err(e) => tracing::debug!("reading partition types with sfdisk: {e:#}"),
++            }
++        }
+         // Recurse to child devices
+         for child in self.children.iter_mut().flatten() {
+             child.backfill_missing()?;
