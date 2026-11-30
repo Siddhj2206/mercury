@@ -672,13 +672,33 @@ install-test $base_dir=base_dir:
     fallocate -l 30G "$disk"
 
     echo "==> Installing $REF with bootc's image defaults..."
-    BUILD_IMAGE_NAME="{{image_name}}" just bootc install to-disk \
+    if ! BUILD_IMAGE_NAME="{{image_name}}" just bootc install to-disk \
         --via-loopback /data/install-test.raw \
         --wipe \
         --karg console=ttyS0 \
         --karg ignore_loglevel \
         --karg systemd.show_status=true \
-        --karg systemd.firstboot=no
+        --karg systemd.firstboot=no; then
+        # Show how the image's lsblk and blkid see a freshly partitioned,
+        # still-empty loop disk: that is what bootc reads partition types from.
+        echo "==> install failed; probing a scratch disk with the image's tools:" >&2
+        ls -d /run/udev/data >&2 || true
+        sudo podman run --rm --privileged -v /dev:/dev \
+            $([ -d /run/udev/data ] && echo -v /run/udev:/run/udev:ro) \
+            --entrypoint /bin/bash "$REF" -c '
+                set -x
+                ldd "$(command -v lsblk)" | grep -E "udev|blkid"
+                truncate -s 300M /tmp/probe.img
+                printf "label: gpt\n,10M,21686148-6449-6E6F-744E-656564454649\n,,4f68bce3-e8cd-4db1-96e7-fbcaf984b709\n" | sfdisk -q /tmp/probe.img
+                dev=$(losetup -f --show -P /tmp/probe.img)
+                sleep 2
+                lsblk -J -b -o NAME,PARTN,PARTTYPE,PTTYPE "$dev"
+                blkid -p -o export "${dev}p2"; echo "blkid exit=$?"
+                blkid -p -o export "$dev"; echo "blkid disk exit=$?"
+                losetup -d "$dev"
+            ' >&2 || true
+        exit 1
+    fi
 
     code=""; vsrc=""
     for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd; do
@@ -1377,8 +1397,8 @@ boot-test: _ensure-bcvk
     vm_ssh systemctl --failed --no-pager --no-legend || true
     # greetd's greeter writes its pre-compositor errors to tty1, which the
     # logs never see; run it once by hand to capture them.
-    if ! vm_ssh 'loginctl list-sessions --no-legend | grep -q " greeter "'; then
-        echo "==> greeter has no session; running it by hand:"
+    if vm_ssh systemctl is-failed --quiet greetd.service; then
+        echo "==> greetd failed; running the greeter by hand:"
         vm_ssh 'ls -ld /var/cache/dms-greeter /var/lib/greeter; getent passwd greeter;
             timeout 20 runuser -u greeter -- dms-greeter --command niri 2>&1 | tail -n 30' || true
     fi
