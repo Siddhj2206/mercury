@@ -854,16 +854,16 @@ sources:
     sha: 3c8469b4a23b962c1396b9b451dda50ef5b283e8dd309d69033475fa9b334324
   - kind: registry
     name: linux-raw-sys
+    version: 0.12.1
+    sha: 32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53
+  - kind: registry
+    name: linux-raw-sys
     version: 0.4.15
     sha: d26c52dbd32dccf2d10cac7725f8eae5296885fb5703b261f7d0a0739ec807ab
   - kind: registry
     name: linux-raw-sys
     version: 0.9.4
     sha: cd945864f07fe9f5371a27ad7b52a172b4b499999f1d97574c9fa68373937e12
-  - kind: registry
-    name: linux-raw-sys
-    version: 0.12.1
-    sha: 32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53
   - kind: registry
     name: log
     version: 0.4.29
@@ -1389,23 +1389,23 @@ sources:
     version: 0.3.2
     sha: b7c388c1b5e93756d0c740965c41e8822f866621d41acbdf6336a6a168f8840c
   - kind: git
-    name: smithay
-    version: "0.7.0"
-    repo: https://github.com/Smithay/smithay.git
     commit: ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef
+    repo: https://github.com/Smithay/smithay.git
     query:
       rev: ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef
+    name: smithay
+    version: 0.7.0
   - kind: registry
     name: smithay-client-toolkit
     version: 0.19.2
     sha: 3457dea1f0eb631b4034d61d4d8c32074caa6cd1ab2d59f2327bd8461e2c0016
   - kind: git
-    name: smithay-drm-extras
-    version: "0.1.0"
-    repo: https://github.com/Smithay/smithay.git
     commit: ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef
+    repo: https://github.com/Smithay/smithay.git
     query:
       rev: ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef
+    name: smithay-drm-extras
+    version: 0.1.0
   - kind: registry
     name: smol_str
     version: 0.2.2
@@ -1938,7 +1938,6 @@ sources:
     name: zvariant_utils
     version: 3.3.0
     sha: f75c23a64ef8f40f13a6989991e643554d9bef1d682a281160cf0c1bc389c5e9
-
 build-depends:
 - freedesktop-sdk.bst:components/rust.bst
 - freedesktop-sdk.bst:components/rust-bindgen.bst
