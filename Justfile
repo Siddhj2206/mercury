@@ -666,8 +666,8 @@ install-test $base_dir=base_dir:
     rm -f "$disk" "$log" "$vars"
     fallocate -l 30G "$disk"
 
-    # systemd.log_target=console: PID 1 logs "Reached target ..." straight to
-    # the serial console; status output alone stops partway through boot.
+    # systemd.log_target=console: PID 1 logs to the serial console; its
+    # status output stops partway through boot.
     echo "==> Installing $REF with bootc's image defaults..."
     if ! BUILD_IMAGE_NAME="{{image_name}}" just bootc install to-disk \
         --via-loopback /data/install-test.raw \
@@ -736,11 +736,17 @@ install-test $base_dir=base_dir:
     trap '$SUDO_CMD kill "$qpid" 2>/dev/null || true' EXIT
 
     deadline=$(( $(date +%s) + ${INSTALL_TEST_TIMEOUT:-600} ))
-    while ! grep -q "Reached target.*Graphical Interface" "$log" 2>/dev/null; do
+    # PID 1 logs "Startup finished ... (userspace)" once the default target is
+    # reached; it logs no separate "Reached target" line for it.
+    while ! grep -aq "Startup finished in .*(userspace)" "$log" 2>/dev/null; do
         if ! $SUDO_CMD kill -0 "$qpid" 2>/dev/null; then echo "FAIL: VM exited before graphical.target" >&2; tail -50 "$log" >&2; exit 1; fi
         if [ "$(date +%s)" -ge "$deadline" ]; then echo "FAIL: graphical.target not reached in time" >&2; tail -50 "$log" >&2; exit 1; fi
         sleep 5
     done
+    if ! grep -aq "Queued start job for default target graphical.target" "$log"; then
+        echo "FAIL: the default target is not graphical.target" >&2
+        exit 1
+    fi
     if ! grep -m1 "Kernel command line:" "$log" | grep -q "composefs"; then
         echo "FAIL: booted without a composefs= digest; not the composefs backend" >&2
         grep -m1 "Kernel command line:" "$log" >&2 || true
@@ -1410,7 +1416,8 @@ boot-test: _ensure-bcvk
             exit 1
         fi
         sleep 5
-        STATE=$(vm_ssh systemctl is-system-running 2>/dev/null || true)
+        # bcvk passes ssh's own warnings through on stdout; keep the last line.
+        STATE=$(vm_ssh systemctl is-system-running 2>/dev/null | tail -n1 || true)
     done
     echo "==> Boot finished after ~$((SECONDS - START))s: ${STATE}"
     vm_ssh systemctl --failed --no-pager --no-legend || true
