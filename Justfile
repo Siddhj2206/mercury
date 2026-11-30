@@ -666,6 +666,8 @@ install-test $base_dir=base_dir:
     rm -f "$disk" "$log" "$vars"
     fallocate -l 30G "$disk"
 
+    # systemd.log_target=console: PID 1 logs "Reached target ..." straight to
+    # the serial console; status output alone stops partway through boot.
     echo "==> Installing $REF with bootc's image defaults..."
     if ! BUILD_IMAGE_NAME="{{image_name}}" just bootc install to-disk \
         --via-loopback /data/install-test.raw \
@@ -673,6 +675,7 @@ install-test $base_dir=base_dir:
         --karg console=ttyS0 \
         --karg ignore_loglevel \
         --karg systemd.show_status=true \
+        --karg systemd.log_target=console \
         --karg systemd.firstboot=no; then
         # Show how the image's lsblk and blkid see a freshly partitioned,
         # still-empty loop disk: that is what bootc reads partition types from.
@@ -724,6 +727,10 @@ install-test $base_dir=base_dir:
     if ! grep -m1 "Kernel command line:" "$log" | grep -q "composefs"; then
         echo "FAIL: booted without a composefs= digest; not the composefs backend" >&2
         grep -m1 "Kernel command line:" "$log" >&2 || true
+        exit 1
+    fi
+    if grep -a "fs-verity.*FILE CORRUPTED" "$log" >&2; then
+        echo "FAIL: composefs objects failed fs-verity checks" >&2
         exit 1
     fi
     echo "PASS: installed image boots to graphical.target on the composefs backend"
@@ -1395,7 +1402,7 @@ boot-test: _ensure-bcvk
     if vm_ssh systemctl is-failed --quiet greetd.service; then
         echo "==> greetd failed; running the greeter by hand:"
         vm_ssh 'ls -ld /var/cache/dms-greeter /var/lib/greeter; getent passwd greeter;
-            systemd-run -q --pipe --wait -p User=greeter -p RuntimeMaxSec=20 \
+            systemd-run --pipe --wait -p User=greeter -p RuntimeMaxSec=20 \
                 dms-greeter --command niri 2>&1 | tail -n 30' || true
     fi
 
