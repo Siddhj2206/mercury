@@ -474,10 +474,6 @@ clean:
     rm -rf .build-out
 
 # -it only with a terminal: CI has none, and podman refuses -t without one.
-# The host's udev database gives lsblk the partition types of a freshly
-# partitioned disk; without it bootc falls back to `blkid -p`, which finds
-# nothing on the still-empty root partition and to-disk aborts with
-# "root partition 3 has type <none>". bootc's own install tests mount it too.
 [group('build')]
 [doc('Run a bootc command from the built image (privileged)')]
 bootc *ARGS:
@@ -486,7 +482,6 @@ bootc *ARGS:
         $([ -t 0 ] && echo -it) \
         -v /var/lib/containers:/var/lib/containers \
         -v /dev:/dev \
-        $([ -d /run/udev/data ] && echo -v /run/udev:/run/udev:ro) \
         -v "{{base_dir}}:/data" \
         --security-opt label=type:unconfined_t \
         "{{image_name}}:{{image_tag}}" bootc {{ARGS}}
@@ -1400,7 +1395,8 @@ boot-test: _ensure-bcvk
     if vm_ssh systemctl is-failed --quiet greetd.service; then
         echo "==> greetd failed; running the greeter by hand:"
         vm_ssh 'ls -ld /var/cache/dms-greeter /var/lib/greeter; getent passwd greeter;
-            timeout 20 runuser -u greeter -- dms-greeter --command niri 2>&1 | tail -n 30' || true
+            systemd-run -q --pipe --wait -p User=greeter -p RuntimeMaxSec=20 \
+                dms-greeter --command niri 2>&1 | tail -n 30' || true
     fi
 
     # Check services

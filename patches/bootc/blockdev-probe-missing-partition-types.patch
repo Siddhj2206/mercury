@@ -1,0 +1,19 @@
+diff --git a/crates/blockdev/src/blockdev.rs b/crates/blockdev/src/blockdev.rs
+index 1906efa0..047788b8 100644
+--- a/crates/blockdev/src/blockdev.rs
++++ b/crates/blockdev/src/blockdev.rs
+@@ -358,7 +358,13 @@ impl Device {
+         // When udev is unavailable, lsblk can't populate parttype/pttype from
+         // the udev database. Fall back to blkid -p which probes the disk
+         // directly. See https://github.com/osbuild/osbuild/pull/2428
+-        if !have_udev() && (self.parttype.is_none() || self.pttype.is_none()) {
++        //
++        // An lsblk built without libudev leaves them empty even when the
++        // database exists, so probe whenever they are missing.
++        if self.parttype.is_none() || self.pttype.is_none() {
++            if have_udev() {
++                tracing::debug!("lsblk left parttype/pttype unset despite udev; probing with blkid");
++            }
+             let props = blkid_probe(&self.path())?;
+             if self.parttype.is_none() {
+                 self.parttype = props.get("PART_ENTRY_TYPE").cloned();
