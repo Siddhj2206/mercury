@@ -7,7 +7,7 @@ sources:
 - kind: docker
   url: ghcr:ublue-os/brew
   track: latest
-  ref: 130848582eed433e85af6fa8c829ddec12ddaa6b18bc037a610b4b8da3c97458
+  ref: 2dfbc7797850609fe2abde9e5ade8f412ac8bf9001847cc29601af32c2c43dc4
 
 build-depends:
 - build-tools/sandbox-tools.bst
