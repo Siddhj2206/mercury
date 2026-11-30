@@ -234,6 +234,9 @@ config:
     EOF
   # PAM: password via pam_unix; pam_oo7 unlocks the login keyring from the
   # entered password (auth+session), matching the oo7 secret-service stack.
+  # greetd starts the greeter and sessions with a cleared environment and
+  # freedesktop-sdk's /etc/profile sets no PATH, so pam_env provides one;
+  # without it dms-greeter cannot find quickshell and exits.
   - |
     install -Dm644 /dev/null "%{install-root}%{sysconfdir}/pam.d/greetd"
     cat > "%{install-root}%{sysconfdir}/pam.d/greetd" <<'EOF'
@@ -241,9 +244,15 @@ config:
     auth       required   pam_unix.so
     account    required   pam_unix.so
     password   required   pam_unix.so
+    session    required   pam_env.so conffile=%{sysconfdir}/greetd/pam_env.conf readenv=0 user_readenv=0
     session    required   pam_unix.so
     session    optional   pam_oo7.so
     session    optional   pam_systemd.so
+    EOF
+  - |
+    install -Dm644 /dev/null "%{install-root}%{sysconfdir}/greetd/pam_env.conf"
+    cat > "%{install-root}%{sysconfdir}/greetd/pam_env.conf" <<'EOF'
+    PATH DEFAULT=/usr/local/bin:/usr/bin
     EOF
   - |
     install -Dm644 /dev/null "%{install-root}%{indep-libdir}/systemd/system-preset/80-greetd.preset"
