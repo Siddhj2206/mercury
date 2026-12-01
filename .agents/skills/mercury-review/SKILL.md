@@ -30,7 +30,7 @@ Review pull requests and issues with high discipline: minimal diff, correct targ
    - Ensure layer additions use `kind: compose` (never `kind: stack`).
    - Check that third-party GitHub Actions are pinned to full commit SHAs.
 4. **Evaluate Evidence**:
-   - For bugs, check for the diagnostic bundle attached by `mercury report`; `report: attached` on an issue means full structured evidence is present — do not ask the reporter to re-describe it.
+   - For bugs, check for the report `mercury report` links (a gist with the summary, journal errors, session log and dmesg); when present, read it before asking the reporter for anything it already contains.
    - `mercury confirm` adds another hardware instance; `mercury verify` is post-fix evidence on real hardware.
    - Verify that claimed test results were actually executed (`just validate`, `just boot-test`, etc.).
 5. **Constructive Feedback**:
@@ -58,7 +58,7 @@ Review pull requests and issues with high discipline: minimal diff, correct targ
 
 - Pull requests with `Co-authored-by:` trailers in commit messages
 - Suggesting fixes or workarounds inside `ublue-os/*` repositories
-- Closing an issue with `report: attached` without reading the report
+- Closing or questioning an issue that links a `mercury report` gist without reading it
 - Restating check statuses or queue positions in review comments
 
 ## Verification

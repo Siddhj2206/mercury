@@ -26,7 +26,7 @@ Use this skill when filesystem content crosses from BuildStream artifacts into O
 
 ## Core Process
 
-1. **Layer Composition**: Compose layers with `kind: compose`. Build dependencies define layer contents.
+1. **Layer Composition**: Filesystem-producing layers use `kind: compose`; `kind: stack` elements (`mercury-stack.bst`, `boot-stack.bst`) only aggregate dependencies for a compose or script element to consume.
 2. **Order Post-Install Steps**:
    - `systemd-sysusers --root /layer`
    - `glib-compile-schemas /layer/usr/share/glib-2.0/schemas`
@@ -43,7 +43,7 @@ Use this skill when filesystem content crosses from BuildStream artifacts into O
 
 ## Invariants
 
-- **Layer Element Kind**: All layer elements in `elements/oci/layers/` MUST use `kind: compose`. `kind: stack` produces empty artifacts and will break filesystem generation.
+- **Layer Element Kind**: An element whose artifact becomes image content (`oci/layers/mercury.bst`) MUST be `kind: compose` (or a filter/script that writes files). A `kind: stack` artifact is empty: staging it as a layer ships nothing.
 - **Linker Cache Load-Bearing Invariant**: `ldconfig -r /layer` must execute after all library updates and before `build-oci`. Any command altering `/usr/lib` must precede `ldconfig`.
 - **No Kernel Modules in the Base**: The base elements fail on files under `/usr/lib/modules`, `/usr/lib/depmod.d`, `/etc/depmod.d`. Elements installing modules need a `kernel-modules` split the base compose excludes.
 - **Boot Layer Adds Only Allowed Paths**: `oci_append_layer.py` + `ownership_metadata.py finalize-overlay` reject whiteouts, paths outside `--allow-prefix`, and changes to base paths. Base post-install steps never see the boot layer — nothing needing sysusers, ldconfig, schemas, or presets may live there.
@@ -60,7 +60,7 @@ Use this skill when filesystem content crosses from BuildStream artifacts into O
 
 ## Red Flags
 
-- `kind: stack` inside `elements/oci/layers/`
+- A `kind: stack` element staged directly as image content
 - New post-install commands inserted after `ldconfig -r /layer`
 - Kernel modules, depmod config, or Secure Boot artifacts added to the base layer
 - Using `rpm-ostree` or `dnf` in layer integration scripts

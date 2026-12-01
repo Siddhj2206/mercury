@@ -8,7 +8,7 @@
 | `just` | All build/test commands | `brew install just` or package manager |
 | `qemu` | VM boot | `brew install qemu` / package manager |
 | `virtiofsd` | `just boot-fast` only | Host package manager |
-| `bcvk` | Ephemeral VM from container | Auto-installed by `just boot-fast` via cargo |
+| `bcvk` | Ephemeral VM from container (`boot-fast`, `boot-test`) | [Release binary](https://github.com/bootc-dev/bcvk/releases) or package manager |
 | ~100 GB disk, ~16 GB RAM | BST cache + parallel builds | — |
 
 ### CPU baseline
