@@ -237,9 +237,6 @@ group = "routine"
 ["input/boost.bst"]
 group = "routine"
 
-["input/glog.bst"]
-group = "routine"
-
 ["input/ibus-rime.bst"]
 group = "routine"
 
@@ -248,7 +245,7 @@ group = "routine"
 
 ["input/librime.bst"]
 group = "routine"
-note = "the librime-lua plugin follows its unreleased branch head"
+note = "review: librime-lua follows its branch head; keep spdlog on the commit librime's deps/spdlog submodule pins"
 
 ["input/marisa-trie.bst"]
 group = "routine"
