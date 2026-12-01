@@ -9,15 +9,15 @@ kind: manual
 # and never calls pam_oo7. `passwd`, and GNOME Settings (which runs
 # /usr/bin/passwd), therefore update /etc/shadow but leave the oo7 login
 # keyring sealed with the old password, so it stays locked at the next login.
-# gdm-password already hooks pam_oo7, and pam_oo7.so implements
-# pam_sm_chauthtok, so only the passwd stack is missing it.
+# greetd's PAM stack already hooks pam_oo7 for login, and pam_oo7.so
+# implements pam_sm_chauthtok, so only the passwd stack is missing it.
 #
 # WHY SUBSTACK, NOT INCLUDE:
 # system-auth's password stack ends with `password sufficient pam_unix.so`.
 # Under `include`, that sufficient success terminates the entire passwd
 # stack, so a pam_oo7 line after it would never run. `substack` confines the
-# early return to system-auth, the same pattern gdm-password uses with
-# password-auth. auth and account keep `include` as shipped.
+# early return to system-auth, the same pattern gnome-build-meta's
+# gdm-password stack uses with password-auth. auth and account keep `include` as shipped.
 #
 # The leading `-` makes the line a no-op if pam_oo7.so is ever absent, and
 # `optional` means a keyring failure can never fail the password change.
