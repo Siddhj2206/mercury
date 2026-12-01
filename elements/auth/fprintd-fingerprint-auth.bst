@@ -1,21 +1,21 @@
 kind: manual
 
-# Mercury override of freedesktop-sdk's /etc/pam.d/fingerprint-auth (issue #674).
+# Mercury override of freedesktop-sdk's /etc/pam.d/fingerprint-auth.
 #
 # WHAT THIS FIXES:
 # fdsdk 26.08 ships `auth sufficient pam_fprintd.so` followed by
 # `auth required pam_deny.so`. When a reader is present but the user has no
 # enrolled prints, pam_fprintd returns PAM_AUTHINFO_UNAVAIL. `sufficient`
-# ignores that result, pam_deny then turns the stack into PAM_AUTH_ERR, and GDM
-# reports a generic "fingerprint authentication didn't work" failure instead of
-# ServiceUnavailable. GNOME Shell only suppresses retries for unavailable
-# services, so it restarts gdm-fingerprint every few seconds and the error
-# interrupts password entry at the greeter and lock screen.
+# ignores that result and pam_deny turns the stack into PAM_AUTH_ERR, so a
+# greeter or lock screen that runs this stack (dms-greeter, the DMS lock
+# screen) sees a failed fingerprint attempt instead of an unavailable
+# service, retries it every few seconds, and the error interrupts password
+# entry.
 #
 # THE FIX:
 # Replace `sufficient` with an explicit control field that terminates the
-# stack on PAM_AUTHINFO_UNAVAIL so GDM sees the real result and marks the
-# fingerprint service unavailable for that conversation. This is byte-identical
+# stack on PAM_AUTHINFO_UNAVAIL so the caller sees the real result and treats
+# the fingerprint service as unavailable for that conversation. This is byte-identical
 # to fdsdk master after freedesktop-sdk!34283 (commit ef25f79), which fixes
 # GNOME/gnome-build-meta#734. A no-match still falls through to pam_deny and is
 # rejected as before.

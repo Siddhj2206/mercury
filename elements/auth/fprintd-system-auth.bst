@@ -1,6 +1,6 @@
 kind: manual
 
-# Mercury override of freedesktop-sdk's /etc/pam.d/system-auth (issue #953).
+# Mercury override of freedesktop-sdk's /etc/pam.d/system-auth.
 #
 # WHY A FULL-FILE OVERRIDE:
 # PAM has no drop-in / .d mechanism for the aggregate `system-auth` stack, so
@@ -13,8 +13,8 @@ kind: manual
 #
 # WHAT THIS FIXES:
 # sudo (/etc/pam.d/sudo), polkit (/usr/lib/pam.d/polkit-1) and su all reach
-# their auth stack via `auth include system-auth`. Enrollment and GDM already
-# work because gdm-fingerprint / fingerprint-auth reference pam_fprintd
+# their auth stack via `auth include system-auth`. Enrollment and the
+# fingerprint-auth stack already work because they reference pam_fprintd
 # directly; system-auth never did, so sudo and polkit never offered a finger.
 # Adding one line here lights up fingerprint for every system-auth consumer at
 # once.
