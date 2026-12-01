@@ -1,4 +1,4 @@
-# mercury-secure-boot (behind `ujust enroll-secure-boot-key`) and the boot
+# /usr/libexec/mercury-secure-boot (enroll, update, status, check, reseal) and the boot
 # service that keeps the ESP copies of the shim chain in step with the
 # image, since bootc upgrades never touch the ESP. Signed images only; see
 # boot/secure-boot.bst.

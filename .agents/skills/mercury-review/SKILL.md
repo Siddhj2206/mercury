@@ -27,7 +27,7 @@ Review pull requests and issues with high discipline: minimal diff, correct targ
    - Ensure commits use `Assisted-by:`, **never** `Co-authored-by:`.
 3. **Inspect Implementation**:
    - Ensure image changes use BuildStream elements (no DNF, RPMs, or Containerfiles).
-   - Ensure layer additions use `kind: compose` (never `kind: stack`).
+   - Ensure content-producing layers use `kind: compose`; `kind: stack` only aggregates dependencies.
    - Check that third-party GitHub Actions are pinned to full commit SHAs.
 4. **Evaluate Evidence**:
    - For bugs, check for the report `mercury report` links (a gist with the summary, journal errors, session log and dmesg); when present, read it before asking the reporter for anything it already contains.

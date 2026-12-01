@@ -34,8 +34,8 @@ variables:
 # traffic; cap_dac_read_search and cap_sys_ptrace (other users' processes) and
 # cap_net_admin (promiscuous mode, never used by Mission Center) are withheld.
 # usr-bin-nethogs.mount, disabled by preset, bind-mounts the copy over
-# /usr/bin/nethogs; `ujust toggle-network-monitoring` enables it behind
-# systemd's admin authentication.
+# /usr/bin/nethogs; `systemctl enable --now usr-bin-nethogs.mount` turns it on
+# behind systemd's admin authentication.
 config:
   install-commands:
     (>):

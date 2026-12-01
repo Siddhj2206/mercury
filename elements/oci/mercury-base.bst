@@ -72,11 +72,9 @@ config:
       # cache causes dlopen() failures for the new SO name — silently
       # breaking the component on first boot with no obvious error.
       #
-      # Reproducer: PR #497 junction bump Mesa 26.0.5 → 26.0.6 caused
-      # GNOME Shell "No GPUs found" boot loop (GDM never started).
-      # Root cause: dri_gbm.so has no RPATH and relied on the linker
-      # cache to find libgallium-26.0.6.so, which was not yet in
-      # /etc/ld.so.cache on the deployed system.
+      # Example: dri_gbm.so has no RPATH and finds libgallium-X.Y.Z.so
+      # only through the linker cache, so a Mesa bump with a stale cache
+      # leaves the compositor with no GPU.
       ldconfig -r /layer -f /layer/etc/ld.so.conf
 
     # The boot layer owns every kernel module and runs depmod over them

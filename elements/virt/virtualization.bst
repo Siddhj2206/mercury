@@ -13,5 +13,5 @@ public:
     integration-commands:
     # The junction defaults to root-owned QEMU guests. Its sysusers file creates
     # a dedicated qemu account; use that without disabling AppArmor or device
-    # isolation. Apply after staging to preserve the setting in both OCI variants.
+    # isolation. Apply after staging so the setting survives every overlay.
     - printf '\n# Mercury system guests run unprivileged.\nuser = "qemu"\ngroup = "qemu"\n' >> /etc/libvirt/qemu.conf
