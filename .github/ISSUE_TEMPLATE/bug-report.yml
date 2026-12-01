@@ -1,33 +1,14 @@
 name: "Bug report"
-description: "Something is broken. You are the only person who can confirm it."
-labels: ["kind/bug"]
-type: "Bug"
+description: "Something is broken on a Mercury system."
+labels: ["needs-triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        ## You are the most important person in this process
-
-        No agent can reproduce what happened on your machine. No maintainer has your exact hardware. You are the ground truth.
-
-        **This process is human-driven by design.** A maintainer will read your report, decide what it means, and route it to the right epic. Agents can then implement the fix — but only after a human has confirmed the issue is real and specific enough to act on.
-
-        The faster you are specific, the faster this moves:
-
-        | Vague report | "Screen goes black sometimes" | Sits in **New** — can't triage without more info |
-        |---|---|---|
-        | Specific report | "Screen blanks on suspend on AMD ZBook, `journalctl` shows `amdgpu: failed to idle ring`" | Goes to **Ready** — an agent can pick this up today |
-
-        **Prefer the built-in reporter.** `ujust report` (or **Report a Problem** from the app grid) captures your image, kernel, extensions, hardware, and failed units, shows you the report, and files the issue for you. If it already filed an issue on your behalf, add a comment there instead of opening a second one. Use this form when the reporter is unavailable.
-
-  - type: markdown
-    attributes:
-      value: |
-        > **How this gets resolved:**
-        > ```
-        > filed ──▶ triaged ──▶ done
-        > ```
-        > You filed it. The maintainer picks an area and a priority.
+        **Prefer the built-in reporter.** `mercury report` collects your image, kernel, hardware, failed
+        units and this boot's errors, shows you the summary, and with a `gh` login files the issue for
+        you. If the same bug is already filed, run `mercury confirm <issue>` instead of opening a second one.
+        Use this form when the reporter is unavailable.
 
   - type: checkboxes
     id: checks
@@ -41,11 +22,10 @@ body:
     id: what-happened
     attributes:
       label: "What happened?"
-      description: "What did you see? What did you expect? Be specific — hardware model, exact error text, what you were doing when it happened."
+      description: "What did you see, and what did you expect? Hardware model, exact error text, what you were doing."
       placeholder: |
-        Bluetooth disappears from the panel after suspend on my Framework 13 AMD.
-        The indicator is gone until I reboot. journalctl shows "hci0: Bluetooth host wakeup failed".
-        Expected it to reconnect automatically, as it does on Fedora 42.
+        Bluetooth disappears from the bar after suspend on a Framework 13 AMD.
+        journalctl shows "hci0: Bluetooth host wakeup failed". Expected it to reconnect.
     validations:
       required: true
 
@@ -53,26 +33,32 @@ body:
     id: repro
     attributes:
       label: "Steps to reproduce"
-      description: "Exact steps, every time. If it's intermittent, say so and describe the pattern."
+      description: "Exact steps. If it's intermittent, say so and describe the pattern."
       placeholder: |
-        1. Suspend with Bluetooth connected to headphones
+        1. Suspend with Bluetooth headphones connected
         2. Wake the machine
-        3. Bluetooth panel indicator is gone — no menu, no toggle
-        4. Only a reboot restores it (suspend/resume cycle does not)
+        3. The Bluetooth widget is gone until a reboot
     validations:
       required: true
+
+  - type: textarea
+    id: version
+    attributes:
+      label: "Image"
+      description: "Output of `bootc status`, or the IMAGE_VERSION line from /etc/os-release."
+      render: text
+    validations:
+      required: false
 
   - type: dropdown
     id: area
     attributes:
       label: "Affected area"
-      description: "Where does this live? Helps route to the right epic."
       options:
         - "hardware / drivers"
         - "niri / DMS / desktop"
         - "bootc / image updates"
-        - "install / ISO"
-        - "just recipes / ujust"
+        - "mercury command"
         - "flatpak / apps"
         - "brew / CLI tools"
         - "build system / BST"
@@ -85,21 +71,11 @@ body:
     id: extra
     attributes:
       label: "Extra context"
-      description: "Optional — but please add it if you have it. Upstream bug links, kernel bisects, 'works on X but not Y', anything that narrows the cause."
-      placeholder: "Works fine on the Intel NUC in the same setup. Appears on both 6.14 and 6.15 kernels."
+      description: "Optional: upstream bug links, 'works on X but not Y', anything that narrows the cause."
     validations:
       required: false
 
   - type: markdown
     attributes:
       value: |
-        ---
-        Once you submit, a maintainer will triage and approve. A pipeline status comment will
-        appear on your issue showing exactly where it stands:
-
-        ```
-        filed → approved → queued → claimed → done
-        ```
-
-        When a fix ships in nightly, confirm it worked on your hardware with `ujust verify <issue-number>`.
-        Your confirmation is what closes the loop.
+        Once a fix ships in `:latest`, confirm it on your hardware with `mercury verify <issue-number>`.
