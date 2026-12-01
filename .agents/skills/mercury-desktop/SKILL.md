@@ -36,7 +36,7 @@ the operating procedure.
 2. **Respect the Qt lockstep**: `qt6-{base,shadertools,declarative,svg,wayland,multimedia}` must stay on one Qt release. quickshell and `dux-qt-base` use Qt private headers and must be rebuilt for each Qt bump — keep the bump and the rebuild in one change.
 3. **DMS components come from the `duxlabs-dev` org** (renamed from AvengeMedia/DankMaterialShell): `dux-shell` (dms), `dux-gop` (dgop), `dux-search` (dsearch), `dux-greeter` (dms-greeter), `dux-qt-base` (quickshell fork as `libdux-qt-base.so.0`). `dux-qml-common` is a git submodule inside dux-shell and dux-greeter. `kind: git_repo` does **not** check out submodules (each needs a `git_module` source), which is why `dms.bst` builds from the release's `dms-source.tar.gz`.
 4. **Prebuilt Go binaries are deliberate**: `dms`, `dms-greeter`, `dsearch`, `dgop` ship upstream's signed release binaries (same artifacts upstream's own distro packages ship), because source-first needs a go-module source generator and a go ≥ 1.27 toolchain Mercury doesn't have. Don't convert them to `kind: manual` Go builds without writing `generate_go_sources.py` first — see `docs/desktop-elements.md`.
-5. **Register for updates**: Add new elements to `scripts/update_sources.py` (`TRACKED`/`RELEASES`/`DERIVED`/`PINNED`) per the `mercury-packaging` procedure.
+5. **Register for updates**: Add new elements to `updates.toml` (`group`, `follows` or `pinned`) per the `mercury-packaging` procedure. Compositor, shell and Qt elements belong in `core`, which a person merges.
 6. **Validate and build**:
    ```bash
    just validate
@@ -73,7 +73,7 @@ the operating procedure.
 - [ ] `just validate` passes cleanly
 - [ ] `just bst build desktop/<name>.bst` succeeds
 - [ ] New element wired into `desktop/deps.bst`
-- [ ] Element registered in `scripts/update_sources.py`
+- [ ] Element registered in `updates.toml`
 - [ ] Qt bumps include quickshell and dux-qt-base in the same change
 
 ## References

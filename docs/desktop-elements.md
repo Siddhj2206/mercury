@@ -38,8 +38,8 @@ five with qt6-base, within the 6.10 series. quickshell and dux-qt-base use
 Qt private headers, so they must rebuild for each Qt bump; BuildStream
 does that because Qt is one of their dependencies.
 
-Versions live in the elements; `scripts/update_sources.py` says how each
-one is updated.
+Versions live in the elements; `updates.toml` says how each one is
+updated.
 
 qt6-base uses bundled pcre2/double-conversion (fdsdk only has pcre2 as a
 bootstrap element; glib vendors its own). icu is disabled. qt6-multimedia

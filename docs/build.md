@@ -29,7 +29,7 @@ current `gnome-51` branch builds, not what an older commit built, so a
 gnome-build-meta pin that falls a few weeks behind misses on nearly every
 GNOME element even though Mercury's cache keys equal upstream's for that
 commit. Keep `gnome-build-meta.bst` on the branch tip
-(`just update-sources --group core-junctions`). When a junction patch stops
+(`just update-sources --group junctions`). When a junction patch stops
 applying, the scheduled tracker fails and the pin goes stale; fix or drop the
 patch rather than leaving the pin behind.
 
@@ -86,76 +86,60 @@ just bst show --deps all oci/mercury.bst             # full dependency graph
 
 ## Updating source pins
 
-Run the same source-update logic as CI from a feature branch with a clean working
-tree:
+`updates.toml` lists every element with a network source and says how it
+moves: an owner in a `group`, a follower (`follows`) moved by its owner's
+updater, or `pinned` with the decision that blocks it. The updater tests fail
+on any network-sourced element missing from it. CI runs the same updater; run
+it locally from a feature branch with a clean working tree:
 
 ```bash
-just update-sources --list                  # preview the scope, no network or writes
-just update-sources                         # CI-managed sources, kernels, and core junctions
-just update-sources --group bundle          # everything except core junctions
-just update-sources --group core-junctions  # GNOME Build Meta + matching SDK, plugins, patches
-just update-sources --group kernels         # kernel refs
-just update-sources --element apps/gum.bst
+just update-sources --list                    # owners per group, no network or writes
+just update-sources --group routine           # one group
+just update-sources --element apps/gum.bst    # one owner and its followers
+just update-sources --group core --skip "kernel/linux-fdsdk.bst"
 
 git diff
 just validate
 ```
 
-The updater needs Python 3, `just`, Podman, `gh` (authenticated for GitHub release
-lookups), and `curl` (junction/patch sync). BuildStream runs in the usual container.
-It edits local files only: no commits, pushes, workflow dispatches, or PRs.
-Run only one updater at a time in a checkout, and avoid editing its target files
-while it runs.
+The updater needs Python 3, `just`, Podman, `gh` (authenticated, for release
+lookups), and `curl` (junction and patch sync). BuildStream runs in the usual
+container. It edits local files only: no commits, pushes or PRs.
 
-"All" means the sources managed by the tracker, not every element or dependency
-inside upstream junctions. The source list lives in `scripts/update_sources.py`;
-CI reads its matrix from there too. Every element with a network source must be
-in `TRACKED`, `KERNELS`, `RELEASES`, or `DERIVED` (a pin that must equal another
-component's, moved by that component's updater), or in `PINNED` with the decision
-that blocks it; the updater tests enforce this. Prefer a source kind BuildStream
-tracks by itself, as freedesktop-sdk and gnome-build-meta do: `git_repo` with a
-tag glob, or `anitya` for a release tarball listed on release-monitoring.org;
-those elements go in `TRACKED`. `RELEASES` is for what a source kind cannot
-express: several assets per release, asset names that embed a build number,
-packages that must stay on a series, or a version feed outside
-release-monitoring.org. Release assets advance their URLs before BuildStream
-tracks checksums, and an element with local patches is staged to prove they
-still apply before its update is recorded. Core updates derive the
-freedesktop-sdk pin from GNOME Build Meta and run `just patch-sync` plus
-`just patch-drift-check`; never track the SDK independently.
+| Group | Contents | Merged by |
+|---|---|---|
+| `routine` | apps, CLI tools, virt, input, diagnostics, leaf desktop libraries | itself, after Validate and the boot-tested build |
+| `core` | kernel, boot chain, auth, compositor and shell stack, Qt | a person |
+| `junctions` | gnome-build-meta, then freedesktop-sdk, plugins-community and alsa-utils derived from it | a person |
 
-### Kernels
+Prefer a source kind BuildStream tracks by itself: `git_repo` with a tag glob
+(exclude pre-release tags such as `*-*`), or `anitya` for a release tarball
+listed on release-monitoring.org. A `[release]` table is only for what a source
+kind cannot express: several assets per release, asset names with a build
+number, a `series` to stay on, or a version feed outside release-monitoring.org.
+The updater rewrites those URLs and its followers' URLs, then tracks checksums.
 
-Kernel elements are local overrides, not pins inherited from the SDK junction.
-`--group kernels` updates just these elements; tracking preserves the checkout's
-configured series. After tracking, the updater runs
-`bst source fetch --deps none` for each kernel on x86_64, which fetches the
-complete source set and applies any downstream patch queues before the pin is
-accepted. A fetch or patch failure restores the element's starting contents.
-Existing patches are never automatically dropped to make a bump pass.
+All plain owners of a group are tracked in one BuildStream session; anything
+BuildStream reports as failed is retried alone. Each owner is then checked:
 
-Source fetching is not compilation or hardware validation. Before shipping,
-review the kernel source changes and any downstream patches, then build the
-kernel elements (these builds are **not** run by the updater):
+- a tarball, zip or anitya source whose URL is unchanged must keep its checksum
+  (a re-rolled release is rejected);
+- a tag must not move to a different commit, and a commit must not move to an
+  older tag;
+- a change that only reformats refs (cargo2 re-quoting) is dropped;
+- an element with local patches is staged to prove they still apply;
+- a major version jump is reported so the PR waits for a person.
 
-```bash
-just bst build kernel/linux-fdsdk.bst
-```
+A failed check restores that owner's files and the run carries on; the exit
+status is nonzero. The `junctions` group derives the freedesktop-sdk pin from
+gnome-build-meta and runs `just patch-sync` plus `just patch-drift-check`; never
+track the SDK on its own.
 
-Boot verification is still needed before release. When the FDSDK junction
-advances, also compare its kernel recipe, `patches/linux/`,
-`files/linux/config-utils.sh`, and `files/linux/fdsdk-config.sh` with our
-vendored copies. Reconcile changes while preserving Mercury's configuration.
-
-### Release assets and failures
-
-An individual failure restores that update's starting files (the entire element
-or junction/patch group), continues the remaining updates, and causes
-a nonzero exit. Successful updates remain for review. Validation and builds are
-separate; successful [source tracking](https://docs.buildstream.build/master/using_commands.html#bst-source-track)
-alone does not prove that updated sources build or that downstream patches apply.
-`--group tracked` and `--group tarballs` can rerun
-those subsets. `--record-dir` is for CI bundle artifacts, not needed locally.
+Source tracking is not compilation or hardware validation. For kernel updates,
+review the source changes and downstream patches, build
+`kernel/linux-fdsdk.bst`, and boot-test before merging. When the SDK junction
+moves, compare its kernel recipe, `patches/linux/`, `files/linux/config-utils.sh`
+and `files/linux/fdsdk-config.sh` with the vendored copies.
 
 ## What NOT to do
 

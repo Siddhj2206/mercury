@@ -17,7 +17,7 @@ Keep documentation aligned with executable configuration. Correct durable guidan
 ## When NOT to Use
 
 - Read-only queries without authorization to change documentation
-- Pure dependency version updates handled automatically by Renovate or `track-bst-sources.yml`
+- Pure dependency version updates handled automatically by Renovate or `update-sources.yml` (policy in `updates.toml`)
 
 ## Core Process
 

@@ -9,7 +9,9 @@ with this page.
 |---|---|---|
 | `validate.yml` | PRs and pushes to `main`, merge queue | Script checks, patch drift, BST element graph, zizmor workflow lint |
 | `build.yml` | Relevant pushes to `main`, `build`-labeled same-repo PRs, manual, self-dispatched continuations | Parallel BST slice builds (main) → BST image build → export → chunkify → lint → boot test; on main also Secure-Boot sign, push `:sha`, keyless cosign sign+verify, tag `:latest` and `:VERSION.DATE` |
-| `track-bst-sources.yml` | Daily schedule, manual | Track source pins; opens bundle PRs and core-junction PRs |
+| `update-sources.yml` | Daily schedule, manual | Updates `.bst` source pins per group in `updates.toml`; one PR per group |
+| `update-automerge.yml` | `Build Mercury` completes | Merges `automerge`-labeled update PRs after Validate and the boot-tested build pass on their head commit |
+| `build-health.yml` | Daily schedule, manual | Opens an issue when main stops publishing; closes it once main builds again |
 | `prune-bst-cache.yml` | Weekly schedule, manual (report only unless `delete`) | Deletes cache packs older than 30 days outside the image's closure |
 | `vulnerability-scan.yml` | Weekly schedule, manual | Trivy scan of `:latest`, results to code scanning |
 | `scorecard.yml` | Weekly schedule, pushes to `main` | OpenSSF Scorecard supply-chain analysis |
@@ -21,12 +23,33 @@ with this page.
 |---|---|---|
 | GitHub Actions pins, zizmor, renovate-config-validator | Renovate | Renovate merges once every check is green |
 | bst2 image digest (`Justfile`), bcvk release (`build.yml`) | Renovate | Labeled `build`; a person merges after the full build is green |
-| BuildStream sources, junctions | `track-bst-sources.yml` | Bundle and core-junction PRs |
+| BuildStream sources, `routine` group | `update-sources.yml` | `auto/update-routine` PR; merges itself after the boot-tested build |
+| BuildStream sources, `core` and `junctions` groups | `update-sources.yml` | `auto/update-core`, `auto/update-junctions` PRs; a person merges |
 
 Renovate covers versions outside BuildStream; it cannot re-pin source
 checksums, regenerate cargo sources, or check patch queues, which
 `bst source track` does. A workflow tool version pinned under a
 `# renovate: datasource=... depName=...` comment is picked up automatically.
+
+Source updates commit one update per commit on `auto/update-<group>` and
+force-push it daily. A branch carrying a commit from anyone other than the bot
+is left alone, so a person can fix an update in place. An update PR is
+labeled `build`; `routine` PRs are also labeled `automerge` unless an update
+jumps a major version. `update-automerge.yml` merges only when the PR's head
+commit still matches the build, the `image` job (boot test) succeeded, and the
+`validate` check succeeded, and it rebases so each update stays a separate
+commit on main.
+
+Both workflows use a GitHub App token: pushes and merges made with
+`GITHUB_TOKEN` start no workflows, so PRs would get no checks and merged
+updates would never publish. Without the App the updater still opens PRs, but
+nothing builds or merges them.
+
+| Setting | Kind | Purpose |
+|---|---|---|
+| `UPDATES_APP_CLIENT_ID` | variable | Client ID of the updates App (Contents, Pull requests, Issues: write; Checks, Actions: read) |
+| `UPDATES_APP_PRIVATE_KEY` | secret | Private key of the updates App |
+| `UPDATES_SKIP` | variable | Space-separated owners to hold back, e.g. while an upstream release is broken |
 
 ## Stream model
 

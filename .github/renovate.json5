@@ -1,9 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   // Renovate PRs target main — mercury has a single :latest stream.
-  // BuildStream sources are tracked separately by track-bst-sources.yml
-  // (`bst source track` re-pins checksums and cargo sources, which Renovate
-  // cannot). Renovate covers everything outside BuildStream: GitHub Actions
+  // BuildStream sources are updated separately by update-sources.yml from
+  // updates.toml (`bst source track` re-pins checksums and cargo sources,
+  // which Renovate cannot). Renovate covers everything outside BuildStream: GitHub Actions
   // pins, the bst2 container, and the bcvk release binary.
   "baseBranchPatterns": ["main"],
   "branchPrefix": "renovate/",
