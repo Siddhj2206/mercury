@@ -166,14 +166,14 @@ class OCISnapshotTests(unittest.TestCase):
             basis.write_text(json.dumps({"schema": 3, "layer_artifact": "fixture/device/key",
                                          "structure": metadata._structure(root), "entries": []}))
             sidecar = root.parent / "final.json"
-            finalize_fixture(root, basis, "amd64", "default", sidecar)
+            finalize_fixture(root, basis, "amd64", sidecar)
             old = os.lstat(node)
             node.unlink()
             os.mknod(node, stat.S_IFCHR | 0o600, os.makedev(1, 5))
             os.utime(node, ns=(old.st_atime_ns, old.st_mtime_ns))
             # Keep directory metadata identical too: only device identity changes.
             with self.assertRaisesRegex(ValueError, "unexplained changes"):
-                metadata.validate_exported(root, sidecar, None, None, None)
+                metadata.validate_exported(root, sidecar, None, None)
 
 
 if __name__ == "__main__":

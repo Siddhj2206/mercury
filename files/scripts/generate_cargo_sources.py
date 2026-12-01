@@ -27,7 +27,7 @@ def generate_sources(cargo_lock_path):
             checksum = package.get('checksum')
 
             if checksum:
-                print(f"  - kind: registry")
+                print("  - kind: registry")
                 print(f"    name: {name}")
                 print(f"    version: {version}")
                 print(f"    sha: {checksum}")

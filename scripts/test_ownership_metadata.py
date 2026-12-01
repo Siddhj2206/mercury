@@ -21,11 +21,11 @@ metadata = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(metadata)
 
 
-def finalize_fixture(root, basis_path, arch, variant, output):
+def finalize_fixture(root, basis_path, arch, output):
     """Construct an exact snapshot for unit tests without a production CLI mode."""
     owners, _, layer_artifact, basis_digest = metadata._load_basis(basis_path)
     payload = metadata._final_payload(metadata.snapshot(root), owners, layer_artifact,
-                                      basis_digest, arch, variant, "sha256:" + "0" * 64)
+                                      basis_digest, arch, "sha256:" + "0" * 64)
     metadata._write_json(output, payload)
 
 
@@ -84,18 +84,18 @@ class OwnershipMetadataTests(unittest.TestCase):
             basis = self.basis(root, tmp / "basis.json")
             sidecar = tmp / "sidecar.json"
             metadata.verify_basis(root, basis)
-            finalize_fixture(root, basis, "x86_64", "default", sidecar)
+            finalize_fixture(root, basis, "x86_64", sidecar)
             manifest = tmp / "manifest.tsv"
-            metadata.validate_exported(root, sidecar, "x86_64", "default", manifest)
+            metadata.validate_exported(root, sidecar, "x86_64", manifest)
             release = root / "usr/lib/os-release"
             release_mtime = os.stat(release).st_mtime_ns
             release.write_text("VERSION_ID=20260101\nIMAGE_VERSION=20260101\nNAME=Mercury\n")
             os.utime(release, ns=(release_mtime, release_mtime))
             with self.assertRaisesRegex(ValueError, "unexplained changes"):
-                metadata.validate_exported(root, sidecar, "x86_64", "default", manifest)
+                metadata.validate_exported(root, sidecar, "x86_64", manifest)
             release.write_text("VERSION_ID=0\nIMAGE_VERSION=0\nNAME=Mercury\n")
             os.utime(release, ns=(release_mtime, release_mtime))
-            metadata.validate_exported(root, sidecar, "x86_64", "default", manifest)
+            metadata.validate_exported(root, sidecar, "x86_64", manifest)
             self.assertIn("/usr/bin/tool\tmercury/tool.bst\tweekly", manifest.read_text())
 
     def test_oci_finalization_and_immutable_image_rebinding(self):
@@ -130,7 +130,7 @@ class OwnershipMetadataTests(unittest.TestCase):
             (layout / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
 
             source_sidecar = tmp / "source.json"
-            metadata.finalize_oci(layout, root, basis, "amd64", "default", source_sidecar)
+            metadata.finalize_oci(layout, root, basis, "amd64", source_sidecar)
             source = json.loads(source_sidecar.read_text())
             self.assertEqual(source["binding"], "oci-layout")
             self.assertEqual(source["oci_manifest_digest"], "sha256:" + manifest_digest)
@@ -162,25 +162,25 @@ class OwnershipMetadataTests(unittest.TestCase):
                     if source["snapshot"].get(path) != actual_tree.get(path)
                 }
                 self.assertEqual(set(differences), {"usr/lib/os-release"}, differences)
-                metadata.rebind_exported(exported, source_sidecar, image_id, "amd64", "default", rebound, manifest_tsv)
+                metadata.rebind_exported(exported, source_sidecar, image_id, "amd64", rebound, manifest_tsv)
                 final = json.loads(rebound.read_text())
                 self.assertEqual(final["binding"], "final-image")
                 self.assertEqual(final["image_id"], image_id)
-                metadata.validate_exported(exported, rebound, "amd64", "default", manifest_tsv)
+                metadata.validate_exported(exported, rebound, "amd64", manifest_tsv)
             (exported / "usr/bin/tool").write_text("tampered")
             with self.assertRaisesRegex(ValueError, "unexplained changes"):
-                metadata.validate_exported(exported, rebound, None, None, None)
+                metadata.validate_exported(exported, rebound, None, None)
 
     def test_chunkify_rejects_tsv_corruption_and_freezes_validated_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:
             tmp = Path(temporary)
             root = self.make_root(tmp)
             sidecar, manifest, frozen = tmp / "final.json", tmp / "manifest.tsv", tmp / "frozen.tsv"
-            finalize_fixture(root, self.basis(root, tmp / "basis.json"), "amd64", "default", sidecar)
+            finalize_fixture(root, self.basis(root, tmp / "basis.json"), "amd64", sidecar)
             state = json.loads(sidecar.read_text())
             state.update(binding="final-image", image_id="a" * 64)
             sidecar.write_text(json.dumps(state))
-            metadata.validate_exported(root, sidecar, None, None, manifest)
+            metadata.validate_exported(root, sidecar, None, manifest)
             original = manifest.read_bytes()
             for data in (b"", original[:40], original.replace(b"weekly", b"monthly")):
                 manifest.write_bytes(data)
@@ -200,25 +200,25 @@ class OwnershipMetadataTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("invalid choice", result.stderr)
 
-    def test_rejects_mismatch_variant_drift_and_hardlink_conflict(self):
+    def test_rejects_mismatch_arch_drift_and_hardlink_conflict(self):
         with tempfile.TemporaryDirectory() as temporary:
             tmp = Path(temporary)
             root = self.make_root(tmp)
             basis = self.basis(root, tmp / "basis.json")
             sidecar = tmp / "sidecar.json"
-            finalize_fixture(root, basis, "x86_64", "debug", sidecar)
-            with self.assertRaisesRegex(ValueError, "variant"):
-                metadata.validate_exported(root, sidecar, None, "default", None)
+            finalize_fixture(root, basis, "x86_64", sidecar)
+            with self.assertRaisesRegex(ValueError, "architecture"):
+                metadata.validate_exported(root, sidecar, "amd64", None)
             final = json.loads(sidecar.read_text())
             for entry in final["entries"]:
                 if entry["path"] == "/usr/bin/tool-alias":
                     entry["component"] = "other.bst"
             sidecar.write_text(json.dumps(final))
             with self.assertRaisesRegex(ValueError, "conflicting hardlink"):
-                metadata.validate_exported(root, sidecar, None, None, None)
+                metadata.validate_exported(root, sidecar, None, None)
             (root / "usr/bin/unexpected").write_text("drift")
             with self.assertRaisesRegex(ValueError, "unexplained changes"):
-                metadata.validate_exported(root, sidecar, None, None, None)
+                metadata.validate_exported(root, sidecar, None, None)
 
     def test_symlink_is_not_followed_and_basis_checks_structure_not_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -252,12 +252,12 @@ class OwnershipMetadataTests(unittest.TestCase):
                 self.skipTest(f"test filesystem does not support user xattrs: {error}")
             basis = self.basis(root, tmp / "basis.json")
             sidecar = tmp / "sidecar.json"
-            finalize_fixture(root, basis, "x86_64", "default", sidecar)
+            finalize_fixture(root, basis, "x86_64", sidecar)
             final = json.loads(sidecar.read_text())
             self.assertIn("user.mercury-test", final["snapshot"]["usr/bin/tool"]["xattrs"])
             os.setxattr(tool, "user.mercury-test", b"two")
             with self.assertRaisesRegex(ValueError, "unexplained changes"):
-                metadata.validate_exported(root, sidecar, None, None, None)
+                metadata.validate_exported(root, sidecar, None, None)
 
 
 if __name__ == "__main__":

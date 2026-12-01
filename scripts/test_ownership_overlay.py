@@ -47,7 +47,7 @@ class FinalizeOverlayTests(unittest.TestCase):
         tree, digest = metadata.oci_snapshot(self.base_layout)
         owners = {path: BASE_OWNER for path, record in tree.items() if record["type"] in ("file", "symlink")}
         payload = metadata._final_payload(tree, owners, "mercury/oci-mercury/fixture",
-                                          "0" * 64, "amd64", "default", digest)
+                                          "0" * 64, "amd64", digest)
         payload["os_release_lines"] = ["VERSION_ID=0\n", "NAME=Mercury\n"]
         self.base_sidecar = self.tmp / "base.json"
         metadata._write_json(self.base_sidecar, payload)
@@ -66,12 +66,12 @@ class FinalizeOverlayTests(unittest.TestCase):
         return path
 
     def run_merge(self, overlay=None, basis_entries=None, base=None, prefixes=PREFIX,
-                  base_layout=None, variant="default"):
+                  base_layout=None, arch="amd64"):
         overlay = boot_layer() if overlay is None else overlay
         layout = layout_at(self.tmp / "image", [base or base_layer(), overlay])
         basis = self.basis(overlay if basis_entries is None else basis_entries)
         metadata.finalize_overlay(layout, base_layout or self.base_layout, self.base_sidecar,
-                                  basis, prefixes, "amd64", variant, self.output)
+                                  basis, prefixes, arch, self.output)
         return layout
 
     def test_merge_keeps_base_owners_and_claims_boot_paths(self):
@@ -103,7 +103,7 @@ class FinalizeOverlayTests(unittest.TestCase):
         # The sidecar snapshot is tar-recorded; strip the host's SELinux
         # labels from the extracted side (see unlabeled_snapshot).
         with mock.patch.object(metadata, "snapshot", unlabeled_snapshot):
-            metadata.validate_exported(root, self.output, "amd64", "default", manifest_tsv)
+            metadata.validate_exported(root, self.output, "amd64", manifest_tsv)
         self.assertIn("/usr/lib/modules/6.1/vmlinuz\tmercury/boot.bst\tmonthly\n", manifest_tsv.read_text())
 
     def test_rejects_overlay_path_outside_prefixes(self):
@@ -141,9 +141,9 @@ class FinalizeOverlayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match its basis"):
             self.run_merge(basis_entries=boot_layer()[:-1])
 
-    def test_rejects_variant_mismatch(self):
-        with self.assertRaisesRegex(ValueError, "variant"):
-            self.run_merge(variant="debug")
+    def test_rejects_arch_mismatch(self):
+        with self.assertRaisesRegex(ValueError, "architecture"):
+            self.run_merge(arch="x86_64")
 
     def test_rejects_hardlink_into_base_content(self):
         overlay = boot_layer() + [entry("usr/lib/modules/6.1/alias", "link", target="usr/bin/tool")]
@@ -153,7 +153,7 @@ class FinalizeOverlayTests(unittest.TestCase):
     def test_requires_runtime_paths_in_base(self):
         layout = layout_at(self.tmp / "image", [base_layer(), boot_layer()])
         args = (layout, self.base_layout, self.base_sidecar, self.basis(boot_layer()), PREFIX,
-                "amd64", "default", self.output)
+                "amd64", self.output)
         metadata.finalize_overlay(*args, ["/usr/bin/tool", "/usr/bin/link"])
         with self.assertRaisesRegex(ValueError, "lacks paths the overlay needs"):
             metadata.finalize_overlay(*args, ["/usr/bin/mokutil"])
@@ -165,7 +165,7 @@ class FinalizeOverlayTests(unittest.TestCase):
         command = [sys.executable, ROOT / "scripts/ownership_metadata.py", "finalize-overlay",
                    "--layout", layout, "--base-layout", self.base_layout,
                    "--base-sidecar", self.base_sidecar, "--overlay-basis", self.basis(boot_layer()),
-                   "--arch", "amd64", "--variant", "default", "--output", self.output]
+                   "--arch", "amd64", "--output", self.output]
         missing = subprocess.run(command, capture_output=True, text=True, check=False)
         self.assertNotEqual(missing.returncode, 0)
         result = subprocess.run(command + ["--allow-prefix", PREFIX[0], "--require-base-path", "/usr/bin/tool"],
