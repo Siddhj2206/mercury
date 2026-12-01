@@ -40,7 +40,7 @@ check 'gcc -o hello hello.c $(pkg-config --cflags --libs gtk4) && ./hello && ldd
 step "meson"
 mkdir -p mproj && cp hello.c mproj/ && cat > mproj/meson.build <<'M'
 project('hello', 'c')
-executable('hello', 'hello.c', dependency('gtk4'), dependency('libadwaita-1'))
+executable('hello', 'hello.c', dependencies: [dependency('gtk4'), dependency('libadwaita-1')])
 M
 N=25 check 'cd mproj && { meson setup build || { tail -30 build/meson-logs/meson-log.txt; false; }; } && ninja -C build && ./build/hello'
 
