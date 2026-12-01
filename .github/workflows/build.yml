@@ -225,6 +225,15 @@ jobs:
         with:
           cache-push: 'false'
 
+      # A pull request's build job cannot write the artifact cache, so what it
+      # built never reaches this runner: build it again here (read-only, no
+      # signing key) before exporting.
+      - name: Build image (pull request)
+        if: env.SIGN != 'true'
+        env:
+          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
+        run: just bst build oci/mercury.bst
+
       # OWNER TODO: create repo secret MERCURY_SECURE_BOOT_KEY containing the
       # PEM private key from `just secure-boot-keygen`. Without it the
       # main-branch publish fails closed here.
