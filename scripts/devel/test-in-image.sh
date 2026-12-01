@@ -42,7 +42,7 @@ mkdir -p mproj && cp hello.c mproj/ && cat > mproj/meson.build <<'M'
 project('hello', 'c')
 executable('hello', 'hello.c', dependency('gtk4'), dependency('libadwaita-1'))
 M
-check 'cd mproj && meson setup build >/dev/null && ninja -C build && ./build/hello'
+N=25 check 'cd mproj && { meson setup build || { tail -30 build/meson-logs/meson-log.txt; false; }; } && ninja -C build && ./build/hello'
 
 step "cargo: gtk4-rs against the image's GTK"
 check 'cargo new -q gtkrs && cd gtkrs && cargo add -q gtk4 && printf "fn main() { println!(\"gtk {}.{}\", gtk4::major_version(), gtk4::minor_version()); }\n" > src/main.rs && cargo build -q 2>&1 | tail -5 && ./target/debug/gtkrs'
