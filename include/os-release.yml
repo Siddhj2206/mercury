@@ -16,8 +16,8 @@ environment:
   IMAGE_VENDOR: "siddhj2206"
   IMAGE_REF: "ostree-image-signed:docker://ghcr.io/siddhj2206/%{os-release-repo}"
   IMAGE_FLAVOR: "main"
-  # image-info.json only: the real tag is known at runtime, not build time
-  # (one digest is published as :testing and promoted to :stable). os-release
+  # image-info.json only: the image is published under :latest and a dated
+  # tag with one digest, so the tag is not known at build time. os-release
   # carries no tag.
   IMAGE_TAG: "latest"
   VERSION_ID: "0"
