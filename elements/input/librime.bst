@@ -10,6 +10,14 @@ sources:
   track: 'master'
   ref: lua-dev-build-17-230-g40a921789af817afbd8691a2f2a08b63812f1cc0
   directory: plugins/lua
+# librime logs through spdlog and builds only its bundled copy (the
+# deps/spdlog submodule) so the library links it statically. Keep this on
+# the commit librime's submodule pins.
+- kind: git_repo
+  url: github:gabime/spdlog.git
+  track: 'v1.*'
+  ref: v1.17.0-0-g79524ddd08a4ec981b7fea76afd08ee05f83755d
+  directory: deps/spdlog
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-cmake.bst
@@ -20,7 +28,6 @@ build-depends:
 
 depends:
 - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
-- input/glog.bst
 - input/leveldb.bst
 - input/marisa-trie.bst
 - input/yaml-cpp.bst
