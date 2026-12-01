@@ -53,13 +53,14 @@ class BstWrapperTests(unittest.TestCase):
                     self.assertEqual(args[:3], [option, "x86_64_v3", value])
                     self.assertEqual(args.count("x86_64_v3"), 1)
 
-    def test_arm_and_ci_config_are_preserved_without_cpu_override(self):
+    def test_ci_config_and_explicit_signing_are_preserved(self):
         args = self.run_wrapper(
-            BST_FLAGS="--config /src/buildstream-ci.conf --option arch aarch64"
+            BST_FLAGS="--config /src/buildstream-ci.conf -o secure_boot_signing true"
         )
         self.assertEqual(args[:5], [
-            "--config", "/src/buildstream-ci.conf", "--option", "arch", "aarch64",
+            "--config", "/src/buildstream-ci.conf", "-o", "secure_boot_signing", "true",
         ])
+        self.assertEqual(args.count("secure_boot_signing"), 1)
         self.assertNotIn("x86_64_v3", args)
 
     def test_full_override_replaces_wrapper_defaults(self):
