@@ -28,7 +28,8 @@ Workflow YAML in `.github/workflows/` is the current source of truth. Do not rel
 1. **Route the Workflow**: Identify the failing workflow:
    - `validate.yml`: PR and push static checks — script checks, patch drift, BST element graph, zizmor
    - `build.yml`: parallel BST slice jobs (`slice (kernel|desktop|userland)`, main only) → BST image build (`build`) → export → chunkify → `bootc container lint` → boot test; on `main` additionally Secure-Boot sign, push `:<sha>`, keyless cosign sign+verify, tag `:latest` and `:$VERSION.$DATE`
-   - `track-bst-sources.yml`: daily source tracking, opens bundle and core-junction PRs
+   - `update-sources.yml`: daily `.bst` source updates, one `auto/update-<group>` PR per group in `updates.toml`
+   - `update-automerge.yml`: merges `automerge`-labeled update PRs after the boot-tested build; `build-health.yml` opens an issue when main stops publishing
    - `vulnerability-scan.yml`: weekly Trivy scan of `:latest`
    - `scorecard.yml`, `validate-renovate.yml`: supply-chain and Renovate plumbing (Renovate merges its own green PRs)
 2. **Inspect at Run SHA**: Read the workflow YAML at the exact commit that executed.
@@ -43,6 +44,8 @@ Workflow YAML in `.github/workflows/` is the current source of truth. Do not rel
 - **Artifact Cache**: `just cache-proxy` runs `scripts/bst_ghcr_cache.py`, a localhost BuildStream remote storing one pack per artifact in the `mercury-bst-cache` ghcr package. It pulls lazily, pushes each artifact as it is built (main only), skips artifacts the public caches serve, and refuses all source pushes. Any job that stages the Secure Boot key runs it read-only. Never cache with tarballs of the whole CAS or `actions/cache`: restores grow without bound and a timed-out run loses its work.
 - **Upstream Pin Freshness**: `gbm.gnome.org` keeps only recent `gnome-51` artifacts. A stale `gnome-build-meta.bst` pin misses nearly every GNOME element even though its keys match upstream; when a junction patch stops applying, fix or drop it so the tracker can move the pin.
 - **Build Label Gate**: Same-repo PRs labeled `build` run the full `build.yml` build + boot test. Fork PRs are blocked from that gate entirely.
+- **Bot Token**: Update PRs are pushed and merged with the updates GitHub App token. Anything done with `GITHUB_TOKEN` starts no workflows, so a PR it opens gets no checks and a merge it makes never publishes.
+- **Auto-merge Gate**: `update-automerge.yml` merges only a same-repo `auto/update-*` PR labeled `automerge` whose head SHA matches the finished build, whose `image` job (boot test) succeeded and whose `validate` check succeeded. It checks out no code. Never widen it to other branches or drop a gate.
 - **Truth in Reporting**: Never report CI as green while workflows are pending, queued, or skipped.
 
 ## Common Rationalizations

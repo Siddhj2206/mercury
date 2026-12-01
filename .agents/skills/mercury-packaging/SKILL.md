@@ -34,7 +34,7 @@ Package software as BuildStream elements. Mercury builds natively from source an
    ```bash
    python3 files/scripts/generate_cargo_sources.py path/to/Cargo.lock
    ```
-6. **Register for Updates**: Prefer a source kind BuildStream tracks by itself: `git_repo` with a `track:` tag glob, or `anitya` (`project-id` from release-monitoring.org and a `{version}` URL template) for a release tarball. Then add the element to `scripts/update_sources.py`: `TRACKED` for those kinds, `RELEASES` only for what they cannot express (several assets per release, asset names with a build number, a `series` to stay on, a version `feed` outside release-monitoring.org), or `DERIVED` when the pin must equal another component's. Keep the version only in source URLs and keys the updater rewrites (`url`, `filename`, a named variable), never in install commands. `PINNED` is for a decision that blocks updates, not a missing updater. `scripts/test_update_sources.py` fails on any element with a network source that is in none of them; an unregistered element stays at the version it was added with.
+6. **Register for Updates**: Prefer a source kind BuildStream tracks by itself: `git_repo` with a `track:` tag glob, or `anitya` (`project-id` from release-monitoring.org and a `{version}` URL template) for a release tarball. Then add the element to `updates.toml`: under a `group` (`routine` merges itself after the boot test; `core` for boot chain, auth, compositor, shell and Qt), with a `[release]` table only for what a source kind cannot express (several assets per release, asset names with a build number, a `series` to stay on, a version `feed` outside release-monitoring.org), or as `follows` when the pin must equal another element's. Keep the version only in source URLs and keys the updater rewrites (`url`, `filename`, a named variable), never in install commands. `pinned` is for a decision that blocks updates, not a missing updater. `scripts/test_update_sources.py` fails on any element with a network source that is missing from `updates.toml`.
 7. **Validate and Build**:
    ```bash
    just validate
@@ -81,7 +81,7 @@ When deleting a package:
 - [ ] No network access is attempted during sandbox compilation
 - [ ] Installed binaries, configs, and licenses land in standard `/usr` hierarchy
 - [ ] Element is added to `elements/deps.bst`
-- [ ] Element registered in `scripts/update_sources.py`
+- [ ] Element registered in `updates.toml`
 
 ## References
 
