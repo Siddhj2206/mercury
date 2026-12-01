@@ -32,3 +32,6 @@ files/boot-keys/private/*
 install-test.raw
 install-test-serial.log
 install-test-vars.fd
+
+# just sbom output
+mercury.spdx.json

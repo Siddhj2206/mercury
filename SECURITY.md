@@ -38,3 +38,12 @@ cosign verify \
   --certificate-identity 'https://github.com/Siddhj2206/mercury/.github/workflows/build.yml@refs/heads/main' \
   ghcr.io/siddhj2206/mercury:latest
 ```
+
+Each published digest also carries an SPDX SBOM of its BuildStream graph as
+a signed attestation from the same workflow. Verify and extract it:
+```bash
+cosign verify-attestation --type spdxjson \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity 'https://github.com/Siddhj2206/mercury/.github/workflows/build.yml@refs/heads/main' \
+  ghcr.io/siddhj2206/mercury:latest | jq -r '.payload' | base64 -d | jq '.predicate'
+```

@@ -187,6 +187,8 @@ jobs:
       contents: read
       packages: write
       id-token: write # keyless cosign OIDC (main only)
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     env:
       # Secure Boot signing and publish steps run only on main / dispatch,
       # never on PR builds: the key secret is not needed there.
@@ -418,3 +420,59 @@ jobs:
             echo "- \`${IMAGE}:latest\` \`${DIGEST}\`"
             echo "- \`${IMAGE}:${DATE_TAG}\` \`${DIGEST}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The SPDX SBOM of the published image's BuildStream graph (signed build),
+  # attached to its digest as a keyless cosign attestation from this
+  # workflow. Runs after publishing, so a failure here never blocks an image.
+  sbom:
+    needs: image
+    if: >-
+      !cancelled() && needs.image.result == 'success' &&
+      github.event_name != 'pull_request' && needs.image.outputs.digest != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless cosign OIDC
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just
+
+      - name: Generate SBOM
+        run: just sbom
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: mercury.spdx.json
+          retention-days: 90
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Attest SBOM (keyless) and verify
+        env:
+          IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | cosign login ghcr.io --username "$GH_ACTOR" --password-stdin
+          cosign attest --yes --timeout 10m --type spdxjson \
+            --predicate mercury.spdx.json "${IMAGE}@${DIGEST}"
+          # Exact identity, as for the image signature.
+          cosign verify-attestation --type spdxjson \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/build.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "${IMAGE}@${DIGEST}" >/dev/null
+          echo "SBOM attested to ${IMAGE}@${DIGEST}"
