@@ -21,8 +21,8 @@ kind: manual
 
 sources:
 - kind: tar
-  url: github_files:Siddhj2206/nx/releases/download/v1.0.1/nx-v1.0.1-fc45-x86_64.tar.gz
-  ref: c49ac4d99c9292fc491e0d217d0778efda447e3d87d09c7161e91e28fa959597
+  url: github_files:Siddhj2206/nx/releases/download/v1.1.1/nx-v1.1.1-fc45-x86_64.tar.gz
+  ref: 6ecb6129f68addd1aeea30111cc7a4ef30a2a02acd70a8e0cc9125b5204d361d
 
 build-depends:
 - build-tools/sandbox-tools.bst
