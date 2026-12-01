@@ -53,7 +53,7 @@ jobs:
           sudo mkfs.erofs -z lz4hc -E fragments,dedupe devel.erofs devel-layer >/dev/null
           sudo mkfs.erofs -z zstd devel-zstd.erofs devel-layer >/dev/null 2>&1 || true
           ls -la devel*.erofs
-          zstd -T0 -10 -q -o devel.tar.zst --stdin < <(sudo tar -C devel-layer -c .) || true
+          sudo tar -C devel-layer -c . | zstd -T0 -10 -q -o devel.tar.zst
           ls -la devel.tar.zst
 
       - name: Build native code against the image with the layer
