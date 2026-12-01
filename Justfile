@@ -1100,7 +1100,6 @@ sbom:
         --privileged \
         --device /dev/fuse \
         --network=host \
-        --runtime runc \
         -v "{{justfile_directory()}}:/src:rw" \
         -v "${HOME}/.cache/buildstream:/root/.cache/buildstream:rw" \
         -v "${HOME}/.config/buildstream-generate:/root/.config/buildstream-generate:rw" \
@@ -1124,7 +1123,6 @@ sbom:
         --privileged \
         --device /dev/fuse \
         --network=host \
-        --runtime runc \
         -v "{{justfile_directory()}}:/src:rw" \
         -v "${HOME}/.cache/buildstream:/root/.cache/buildstream:rw" \
         -v "${HOME}/.config/buildstream-generate:/root/.config/buildstream-generate:rw" \
