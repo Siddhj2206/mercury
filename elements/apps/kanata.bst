@@ -63,6 +63,8 @@ sources:
 - kind: git_repo
   url: github:jtroo/kanata.git
   track: 'v[0-9]*.[0-9]*.[0-9]*'
+  exclude:
+  - '*-*'
   ref: v1.12.0-0-g02242ef761ef43b860eac30067ce86904be7d466
 - kind: cargo2
   url: crates:crates

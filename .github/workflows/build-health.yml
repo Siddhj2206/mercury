@@ -1,0 +1,61 @@
+name: Build Health
+
+# Opens one issue when main stops publishing: its newest finished build
+# failed, or no build has succeeded for STALE_DAYS. Closes the issue once a
+# build on main succeeds again. Updates merge themselves, so a broken main
+# would otherwise go unnoticed until someone looks.
+
+on:
+  schedule:
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  STALE_DAYS: 7
+  TITLE: "ci: main is not publishing"
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Check main's builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          runs=$(gh run list --repo "$REPO" --workflow build.yml --branch main --limit 50 \
+            --json conclusion,status,event,createdAt,url \
+            --jq '[.[] | select(.status == "completed" and .event != "pull_request")]')
+          latest=$(jq -r '.[0].conclusion // "none"' <<<"$runs")
+          latest_url=$(jq -r '.[0].url // ""' <<<"$runs")
+          last_ok=$(jq -r '[.[] | select(.conclusion == "success")][0].createdAt // ""' <<<"$runs")
+          issue=$(gh issue list --repo "$REPO" --state open --search "\"$TITLE\" in:title" \
+            --json number --jq '.[0].number // empty')
+
+          problem=""
+          if [ "$latest" != success ] && [ "$latest" != none ]; then
+            problem="The newest finished build on main concluded **$latest**: $latest_url"
+          elif [ -z "$last_ok" ]; then
+            problem="No successful build on main among the last 50 runs."
+          elif [ $(( $(date -u +%s) - $(date -u -d "$last_ok" +%s) )) -gt $(( STALE_DAYS * 86400 )) ]; then
+            problem="No build on main has succeeded since $last_ok (more than $STALE_DAYS days)."
+          fi
+
+          if [ -z "$problem" ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --repo "$REPO" --comment "main is publishing again: $latest_url"
+            fi
+            echo "main is healthy"; exit 0
+          fi
+          echo "$problem"
+          body="$problem"$'\n\n'"Checked by $RUN_URL."
+          if [ -z "$issue" ]; then
+            gh issue create --repo "$REPO" --title "$TITLE" --body "$body"
+          fi

@@ -193,7 +193,7 @@ update-sources *FLAGS:
 [doc('Run the Python test suites CI enforces')]
 check-publish-workflow:
     python3 -m unittest scripts.test_ownership_metadata scripts.test_ownership_oci scripts.test_ownership_overlay scripts.test_compare_oci_layers scripts.test_ownership_recipes
-    python3 -m unittest scripts.test_track_bundle scripts.test_update_sources
+    python3 -m unittest scripts.test_update_sources scripts.test_update_pr
     python3 -m unittest scripts.test_libvirt_packaging scripts.test_bst_wrapper scripts.test_prune_bst_cache
 
 # Local convenience wrapper. CI does NOT run this recipe; it runs

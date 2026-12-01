@@ -1,0 +1,389 @@
+# Update policy for every element with a network source.
+#
+# `scripts/update_sources.py` reads this file; `.github/workflows/update-sources.yml`
+# runs it daily, one pull request per group. The updater tests fail on any
+# element with a network source that has no entry here, so a new element
+# cannot silently freeze at the version it was added with.
+#
+# An element has exactly one of:
+#   group   = "<name>"   the updater moves it, in that group's pull request
+#   follows = "<element>" its pin must equal another component's; the owner's
+#                        update rewrites it (a release URL rewrite, a generator,
+#                        or the junctions hook)
+#   pinned  = "<reason>" a decision someone must make before the pin can move,
+#                        never a missing updater
+#
+# How an owner is updated:
+#   (default)   `bst source track`: git_repo tag globs, anitya, cargo2 from
+#               Cargo.lock. Prefer these kinds for new elements.
+#   [release]   the source URL carries the version and no source kind can
+#               find the newest one: the updater asks GitHub or a feed for the
+#               newest release, rewrites the URL, then tracks checksums.
+#   hook        custom code in the updater (only "junctions").
+#
+# `note` appears in the pull request next to the update.
+
+[groups.routine]
+# Merged automatically once Validate and the full build + boot test pass.
+automerge = true
+title = "routine"
+
+[groups.core]
+# Boot chain, auth, the compositor stack and the kernel: a person merges.
+automerge = false
+title = "core"
+
+[groups.junctions]
+# gnome-build-meta and everything derived from it, in one commit.
+automerge = false
+title = "core junctions"
+
+# ── junctions ────────────────────────────────────────────────────────────────
+
+["gnome-build-meta.bst"]
+group = "junctions"
+hook = "junctions"
+note = "review: junction bumps can break downstream elements and Mercury's junction patches"
+
+["freedesktop-sdk.bst"]
+follows = "gnome-build-meta.bst"
+
+# Overridden into gnome-build-meta, so it must provide every plugin GBM's
+# project.conf loads: copy GBM's pin rather than tracking it independently.
+["plugins/buildstream-plugins-community.bst"]
+follows = "gnome-build-meta.bst"
+
+# Lockstep with freedesktop-sdk's alsa-lib (matching libasound API).
+["hardware/alsa-utils.bst"]
+follows = "gnome-build-meta.bst"
+
+# ── core ─────────────────────────────────────────────────────────────────────
+
+# The track glob holds the stable series; moving series is a manual edit.
+["kernel/linux-fdsdk.bst"]
+group = "core"
+note = "review: kernel patches and vendored FDSDK helpers"
+
+# Same git source and track pattern as the kernel, so both move together.
+["virt/hyperv-daemons.bst"]
+group = "core"
+note = "review: tools/hv from the kernel tree"
+
+["overrides/bootc.bst"]
+group = "core"
+note = "review: core system component"
+
+["overrides/dnsmasq.bst"]
+group = "core"
+note = "review: core system component"
+
+["auth/sudo-rs.bst"]
+group = "core"
+note = "review: core system component"
+
+["system/uutils-coreutils.bst"]
+group = "core"
+note = "review: core system component"
+
+["boot/efibootmgr.bst"]
+group = "core"
+
+["hardware/ddcutil.bst"]
+group = "core"
+note = "review: libddcutil display-detection changes have crashed GPU drivers"
+
+["plugins/buildstream-plugins.bst"]
+group = "core"
+note = "review: plugin junction bump"
+
+["desktop/greetd.bst"]
+group = "core"
+
+["desktop/niri.bst"]
+group = "core"
+note = "review: the oo7-portal patch still applies; smithay git crates re-pinned"
+
+["desktop/quickshell.bst"]
+group = "core"
+note = "review: builds against private Qt APIs"
+
+["desktop/dux-qt-base.bst"]
+group = "core"
+note = "review: quickshell fork, private Qt APIs"
+
+["auth/pam-u2f.bst"]
+group = "core"
+[ "auth/pam-u2f.bst".release ]
+feed = "https://developers.yubico.com/pam-u2f/Releases/atom.xml"
+feed_pattern = 'pam_u2f-(?P<version>[0-9.]+)\.tar\.gz'
+pattern = 'pam_u2f-(?P<version>[0-9.]+)\.tar\.gz'
+replacement = "pam_u2f-{version}.tar.gz"
+tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
+link = "https://github.com/Yubico/pam-u2f/releases/tag/pam_u2f-{version}"
+
+# The QML source tarball, the CLI binary and its completions, all from one
+# release. The greeter and helper binaries release alongside it.
+["desktop/dms.bst"]
+group = "core"
+note = "review: QML changes against quickshell and dux-qt-base"
+[ "desktop/dms.bst".release ]
+repo = "duxlabs-dev/dux-shell"
+pattern = 'download/(?P<version>v[0-9.]+)/'
+replacement = "download/{tag}/"
+urls = 5
+
+["desktop/dms-greeter.bst"]
+group = "core"
+[ "desktop/dms-greeter.bst".release ]
+repo = "duxlabs-dev/dux-greeter"
+pattern = '(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)'
+replacement = "{tag}"
+urls = 3
+
+# Qt patch releases within the pinned minor series; the other Qt modules
+# follow it in the same update.
+["desktop/qt6-base.bst"]
+group = "core"
+note = "review: quickshell and dux-qt-base rebuild against the new Qt"
+[ "desktop/qt6-base.bst".release ]
+feed = "https://download.qt.io/official_releases/qt/6.10/"
+feed_pattern = 'href="(?P<version>6\.10\.[0-9]+)/"'
+pattern = '(?<=[/-])(?P<version>6\.[0-9]+\.[0-9]+)(?=[/.])'
+replacement = "{version}"
+tag_pattern = '6\.[0-9]+\.[0-9]+'
+series = 2
+link = "https://www.qt.io/blog/tag/releases"
+
+["desktop/qt6-declarative.bst"]
+follows = "desktop/qt6-base.bst"
+
+["desktop/qt6-multimedia.bst"]
+follows = "desktop/qt6-base.bst"
+
+["desktop/qt6-shadertools.bst"]
+follows = "desktop/qt6-base.bst"
+
+["desktop/qt6-svg.bst"]
+follows = "desktop/qt6-base.bst"
+
+["desktop/qt6-wayland.bst"]
+follows = "desktop/qt6-base.bst"
+
+# ── routine ──────────────────────────────────────────────────────────────────
+
+["apps/brew.bst"]
+group = "routine"
+
+# Despite its name this is a docker source, not a release tarball.
+["apps/brew-tarball.bst"]
+group = "routine"
+
+["apps/fastfetch.bst"]
+group = "routine"
+
+["apps/kanata.bst"]
+group = "routine"
+
+["apps/ydotool.bst"]
+group = "routine"
+
+["system/xdg-terminal-exec.bst"]
+group = "routine"
+
+["virt/distrobox.bst"]
+group = "routine"
+
+["virt/libvirt.bst"]
+group = "routine"
+note = "review: libvirt and its git submodule"
+
+["virt/nspawn.bst"]
+group = "routine"
+note = "review: CLI, D-Bus, and polkit changes across major versions"
+
+["virt/virtiofsd.bst"]
+group = "routine"
+
+["hardware/brlaser.bst"]
+group = "routine"
+
+["hardware/lm-sensors.bst"]
+group = "routine"
+
+# Branch head: every update is unreleased code.
+["hardware/usbmuxd.bst"]
+group = "routine"
+note = "unreleased branch head"
+
+["diagnostics/libtracefs.bst"]
+group = "routine"
+
+["diagnostics/nethogs.bst"]
+group = "routine"
+
+["diagnostics/sysstat.bst"]
+group = "routine"
+
+["diagnostics/trace-cmd.bst"]
+group = "routine"
+
+["diagnostics/tiptop.bst"]
+group = "routine"
+note = "unreleased branch head"
+
+["diagnostics/nicstat.bst"]
+group = "routine"
+
+["input/boost.bst"]
+group = "routine"
+
+["input/glog.bst"]
+group = "routine"
+
+["input/ibus-rime.bst"]
+group = "routine"
+
+["input/leveldb.bst"]
+group = "routine"
+
+["input/librime.bst"]
+group = "routine"
+note = "the librime-lua plugin follows its unreleased branch head"
+
+["input/marisa-trie.bst"]
+group = "routine"
+
+["input/opencc.bst"]
+group = "routine"
+
+["input/yaml-cpp.bst"]
+group = "routine"
+
+["system/nfs-utils.bst"]
+group = "routine"
+
+["system/rpcbind.bst"]
+group = "routine"
+
+["desktop/cli11.bst"]
+group = "routine"
+
+["desktop/iniparser.bst"]
+group = "routine"
+
+# Track glob 0.3.*: niri's libdisplay-info crate does not accept 0.4 yet.
+["desktop/libdisplay-info-niri.bst"]
+group = "routine"
+
+["desktop/matugen.bst"]
+group = "routine"
+
+["desktop/xwayland-satellite.bst"]
+group = "routine"
+
+["apps/gum.bst"]
+group = "routine"
+[ "apps/gum.bst".release ]
+repo = "charmbracelet/gum"
+pattern = 'download/(?P<version>v[0-9.]+)/gum_[0-9.]+_'
+replacement = "download/{tag}/gum_{version}_"
+
+["apps/gtk4-layer-shell.bst"]
+group = "routine"
+[ "apps/gtk4-layer-shell.bst".release ]
+repo = "wmww/gtk4-layer-shell"
+pattern = 'tags/(?P<version>v[0-9.]+)\.tar\.gz'
+replacement = "tags/{tag}.tar.gz"
+
+# No versioned GitHub releases (only a rolling "tip"), so read tags. Each
+# release changes the Zig dependency graph, which the generator re-pins, and
+# moves Zig to the release's minimum_zig_version.
+["apps/ghostty.bst"]
+group = "routine"
+[ "apps/ghostty.bst".release ]
+repo = "ghostty-org/ghostty"
+pattern = 'ghostty_releases:(?P<version>[0-9.]+)/'
+endpoint = "tags?per_page=100"
+query = '[.[].name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last'
+generator = "files/scripts/generate_ghostty_sources.py"
+
+["apps/zig.bst"]
+follows = "apps/ghostty.bst"
+
+["hardware/ifuse.bst"]
+group = "routine"
+[ "hardware/ifuse.bst".release ]
+repo = "libimobiledevice/ifuse"
+pattern = 'download/(?P<version>[0-9.]+)/ifuse-[0-9.]+\.tar'
+replacement = "download/{tag}/ifuse-{version}.tar"
+tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
+
+["diagnostics/powertop.bst"]
+group = "routine"
+[ "diagnostics/powertop.bst".release ]
+repo = "fenrus75/powertop"
+pattern = 'tags/(?P<version>v[0-9.]+)\.tar\.gz'
+replacement = "tags/{tag}.tar.gz"
+
+["system/nx.bst"]
+group = "routine"
+[ "system/nx.bst".release ]
+repo = "Siddhj2206/nx"
+pattern = 'download/(?P<version>v[0-9.]+)/nx-v[0-9.]+-fc45-'
+replacement = "download/{tag}/nx-{tag}-fc45-"
+
+# The font archive and its fontconfig, license, and audit files.
+["fonts/nerd-fonts-symbols.bst"]
+group = "routine"
+[ "fonts/nerd-fonts-symbols.bst".release ]
+repo = "ryanoasis/nerd-fonts"
+pattern = '(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)'
+replacement = "{tag}"
+urls = 4
+
+# The binary and its three shell completions.
+["apps/tealdeer.bst"]
+group = "routine"
+[ "apps/tealdeer.bst".release ]
+repo = "tealdeer-rs/tealdeer"
+pattern = 'download/(?P<version>v[0-9.]+)/'
+replacement = "download/{tag}/"
+urls = 4
+
+["virt/open-vm-tools.bst"]
+group = "routine"
+note = "review: local GCC patch still applies"
+[ "virt/open-vm-tools.bst".release ]
+repo = "vmware/open-vm-tools"
+pattern = 'download/(?P<version>stable-[0-9.]+)/open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz'
+replacement = "download/{tag}/{asset}"
+tag_pattern = 'stable-[0-9]+\.[0-9]+\.[0-9]+'
+asset = 'open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz'
+
+["desktop/cava.bst"]
+group = "routine"
+[ "desktop/cava.bst".release ]
+repo = "karlstav/cava"
+pattern = 'download/(?P<version>[0-9.]+)/cava-[0-9.]+\.tar'
+replacement = "download/{tag}/cava-{version}.tar"
+tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
+
+["desktop/dgop.bst"]
+group = "routine"
+[ "desktop/dgop.bst".release ]
+repo = "duxlabs-dev/dux-gop"
+pattern = 'download/(?P<version>v[0-9.]+)/'
+replacement = "download/{tag}/"
+
+["desktop/dsearch.bst"]
+group = "routine"
+[ "desktop/dsearch.bst".release ]
+repo = "duxlabs-dev/dux-search"
+pattern = '(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)'
+replacement = "{tag}"
+urls = 2
+
+# ── pinned ───────────────────────────────────────────────────────────────────
+
+["boot/fedora-shim.bst"]
+pinned = "Secure Boot trust: a shim change alters what firmware will boot"
