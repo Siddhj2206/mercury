@@ -108,8 +108,10 @@ elif name == "umount":
         result = self.run_recipe("bst", "artifact", "checkout", "oci/mercury.bst", "--directory", "/src/.build-out",
                                  BST_RUNNER=str(self.bin / "bst-runner"))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls(), [["bst-runner", "artifact", "checkout", "oci/mercury.bst",
-                                        "--directory", "/src/.build-out"]])
+        # The Justfile evaluates `id -u` once for SUDO_CMD; only the runner matters.
+        calls = [call for call in self.calls() if call[0] != "id"]
+        self.assertEqual(calls, [["bst-runner", "artifact", "checkout", "oci/mercury.bst",
+                                  "--directory", "/src/.build-out"]])
 
     def test_partial_allocation_failure_cleans_every_acquired_resource(self):
         for failure in range(1, 6):

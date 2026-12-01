@@ -18,6 +18,9 @@ export filesystem := env("BUILD_FILESYSTEM", "btrfs")
 # change cache keys, so a bump runs the full build before it lands.
 export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest@sha256:1fd500d753dc87d74bfd53c10d6bd45be1ecfe078952db6c576f5534a44185db")
 
+# Rootful podman storage needs sudo for any user other than root.
+export SUDO_CMD := if `id -u` == "0" { "" } else { "sudo" }
+
 # VM settings
 export vm_ram := env("VM_RAM", "8192")
 export vm_cpus := env("VM_CPUS", "4")
@@ -186,23 +189,21 @@ secure-boot-keygen kind="release":
 update-sources *FLAGS:
     python3 scripts/update_sources.py "$@"
 
-# The ONLY recipe CI runs directly (.github/workflows/validate.yml).
-# New python test suites must be registered here to be enforced; anything
-# added to `validate` below runs on developer machines only.
+# The Python test suites Validate (.github/workflows/validate.yml) runs.
+# Register a new suite here or CI never runs it.
 [group('check')]
 [doc('Run the Python test suites CI enforces')]
-check-publish-workflow:
+test:
     python3 -m unittest scripts.test_ownership_metadata scripts.test_ownership_oci scripts.test_ownership_overlay scripts.test_ownership_recipes scripts.test_oci_append_layer
     python3 -m unittest scripts.test_update_sources scripts.test_update_pr
     python3 -m unittest scripts.test_libvirt_packaging scripts.test_bst_wrapper scripts.test_prune_bst_cache
 
-# Local convenience wrapper. CI does NOT run this recipe; it runs
-# `check-publish-workflow` plus its own bst show steps. Do not register
-# CI-facing checks here.
+# Local stand-in for Validate: the test suites plus a graph check. CI runs
+# its own steps, so register CI-facing checks in `test` or validate.yml.
 [group('check')]
 [doc('Run the CI test suites plus bst show of the full graph')]
 validate:
-    just check-publish-workflow
+    just test
     just bst show --deps all oci/mercury.bst
 
 # Verify the local freedesktop-sdk patch queue matches its committed
@@ -324,12 +325,9 @@ build:
     just export
 
 # ── Export ─────────────────────────────────────────────────────────────
-# Checkout the built OCI image from BuildStream and load it into podman.
+# Check out the built OCI image from BuildStream and load it into podman.
 # Assumes the matching `just bst build` has already completed.
 # Used by: `just build` (after building) and CI (as a separate step).
-#
-# Uses SUDO_CMD to handle root vs non-root: podman's rootful
-# containers-storage needs sudo for any user other than root.
 [group('build')]
 [doc('Check out the built OCI image from BuildStream into podman')]
 export:
@@ -340,11 +338,6 @@ export:
     FINAL_NAME="{{image_name}}"
     FINAL_TAG="{{image_tag}}"
 
-    # Use sudo unless already root.
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
 
     echo "==> Exporting OCI image ($ELEMENT → ${FINAL_NAME}:${FINAL_TAG})..."
     rm -rf .build-out .build-ownership-source
@@ -357,10 +350,8 @@ export:
     mkdir -p .build-ownership-source
     cp --no-dereference "$SIDECAR" .build-ownership-source/ownership-final.json
 
-    # Load the multi-layer OCI image and squash into a single layer.
-    # BuildStream produces separate layers (platform + gnomeos + mercury);
-    # bootc and registry distribution work better with one squashed layer.
-    # Using podman (not skopeo) ensures the squashed view is preserved on push.
+    # Load the two-layer OCI image (base + boot layer) and squash it; chunkify
+    # splits the squashed root into content-addressed layers afterwards.
     echo "==> Loading and squashing OCI image..."
     IMAGE_ID=$($SUDO_CMD podman pull -q oci:.build-out)
     IMAGE_ID=${IMAGE_ID#sha256:}
@@ -385,13 +376,9 @@ export:
     fi
     LABEL_ARGS="${LABEL_ARGS} --label org.opencontainers.image.version=${OCI_IMAGE_VERSION:-$DATE_TAG}"
 
-    # Squash, inject build-date VERSION_ID, and apply dynamic labels.
-    # BST has no string option type, so VERSION_ID is set to "0" in os-release.bst
-    # and replaced here at export time — after the BST cache key is already fixed.
-    # Reverts the buildah mount+commit approach from f8b80d4: buildah is not
-    # available in quay.io/podman/stable (breaks local builds and Argo pipeline)
-    # and the multi-layer output breaks composefs xattr injection in chunka.
-    # Fixes: projectbluefin/dakota#841 (boot failure on :testing 2026-06-13)
+    # Squash, inject the build-date VERSION_ID, and apply dynamic labels.
+    # BST has no string option type, so os-release.bst sets VERSION_ID to "0"
+    # and export replaces it, after the BST cache key is fixed.
     # Preserve the deterministic source mtimes. sed -i changes the parent
     # directory mtime, which otherwise invalidates every Chunkah layer that
     # carries /usr/lib metadata even when its component files are unchanged.
@@ -442,10 +429,6 @@ push-local registry="localhost:5000":
     #!/usr/bin/env bash
     set -euo pipefail
 
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
 
     SOURCE_REF="{{image_name}}:{{image_tag}}"
     TARGET_REF="{{registry}}/{{image_name}}:{{image_tag}}"
@@ -468,8 +451,8 @@ push-local registry="localhost:5000":
 [group('build')]
 [doc('Remove generated disk images, OVMF vars and build output')]
 clean:
-    rm -f bootable.raw .ovmf-vars.fd
-    rm -rf .build-out
+    rm -f bootable.raw .ovmf-vars.fd install-test.raw install-test-serial.log install-test-vars.fd
+    rm -rf .build-out .build-ownership .build-ownership-source logs/boot-test
 
 # -it only with a terminal: CI has none, and podman refuses -t without one.
 [group('build')]
@@ -519,133 +502,83 @@ generate-bootable-image $base_dir=base_dir $filesystem=filesystem:
     echo "==> Bootable disk image ready: ${base_dir}/bootable.raw"
     sync
 
-    # Remove stale qcow2 so boot-vm uses the fresh raw image
-    rm -f "${base_dir}/bootable.qcow2"
-
 # ── Boot VM ──────────────────────────────────────────────────────────
-# Boot the raw disk image.
-# If qemu-system-x86_64 is installed, runs natively (UEFI/OVMF).
-# Otherwise, falls back to running via docker.io/qemux/qemu-docker.
+# Boot the raw disk image under UEFI with the host's QEMU and OVMF.
 [group('vm')]
 [doc('Boot the raw disk image in QEMU')]
 boot-vm $base_dir=base_dir:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # Resolve absolute path for Docker volume mount
     DISK=$(realpath "{{base_dir}}/bootable.raw")
     if [ ! -e "$DISK" ]; then
         echo "ERROR: ${DISK} not found. Run 'just generate-bootable-image' first." >&2
         exit 1
     fi
+    command -v qemu-system-x86_64 &>/dev/null || { echo "ERROR: qemu-system-x86_64 not installed" >&2; exit 1; }
 
-    # Check for native QEMU
-    if command -v qemu-system-x86_64 &>/dev/null; then
-        echo "==> Using native qemu-system-x86_64..."
+    OVMF_CODE=""
+    for candidate in \
+        /usr/share/edk2/ovmf/OVMF_CODE.fd \
+        /usr/share/OVMF/OVMF_CODE.fd \
+        /usr/share/OVMF/OVMF_CODE_4M.fd \
+        /usr/share/edk2/x64/OVMF_CODE.4m.fd \
+        /usr/share/qemu/OVMF_CODE.fd; do
+        if [ -f "$candidate" ]; then
+            OVMF_CODE="$candidate"
+            break
+        fi
+    done
+    if [ -z "$OVMF_CODE" ]; then
+        echo "ERROR: OVMF firmware not found. Install edk2-ovmf (Fedora) or ovmf (Debian/Ubuntu)." >&2
+        exit 1
+    fi
 
-        # Auto-detect OVMF firmware paths
-        OVMF_CODE=""
+    # OVMF_VARS must be writable: use a local copy.
+    OVMF_VARS="{{base_dir}}/.ovmf-vars.fd"
+    if [ ! -e "$OVMF_VARS" ]; then
+        OVMF_VARS_SRC=""
         for candidate in \
-            /usr/share/edk2/ovmf/OVMF_CODE.fd \
-            /usr/share/OVMF/OVMF_CODE.fd \
-            /usr/share/OVMF/OVMF_CODE_4M.fd \
-            /usr/share/edk2/x64/OVMF_CODE.4m.fd \
-            /usr/share/qemu/OVMF_CODE.fd; do
+            /usr/share/edk2/ovmf/OVMF_VARS.fd \
+            /usr/share/OVMF/OVMF_VARS.fd \
+            /usr/share/OVMF/OVMF_VARS_4M.fd \
+            /usr/share/edk2/x64/OVMF_VARS.4m.fd \
+            /usr/share/qemu/OVMF_VARS.fd; do
             if [ -f "$candidate" ]; then
-                OVMF_CODE="$candidate"
+                OVMF_VARS_SRC="$candidate"
                 break
             fi
         done
-        if [ -z "$OVMF_CODE" ]; then
-            echo "ERROR: OVMF firmware not found. Install edk2-ovmf (Fedora) or ovmf (Debian/Ubuntu)." >&2
+        if [ -z "$OVMF_VARS_SRC" ]; then
+            echo "ERROR: OVMF_VARS not found alongside OVMF_CODE." >&2
             exit 1
         fi
-
-        # OVMF_VARS must be writable -- use a local copy
-        OVMF_VARS="{{base_dir}}/.ovmf-vars.fd"
-        if [ ! -e "$OVMF_VARS" ]; then
-            OVMF_VARS_SRC=""
-            for candidate in \
-                /usr/share/edk2/ovmf/OVMF_VARS.fd \
-                /usr/share/OVMF/OVMF_VARS.fd \
-                /usr/share/OVMF/OVMF_VARS_4M.fd \
-                /usr/share/edk2/x64/OVMF_VARS.4m.fd \
-                /usr/share/qemu/OVMF_VARS.fd; do
-                if [ -f "$candidate" ]; then
-                    OVMF_VARS_SRC="$candidate"
-                    break
-                fi
-            done
-            if [ -z "$OVMF_VARS_SRC" ]; then
-                echo "ERROR: OVMF_VARS not found alongside OVMF_CODE." >&2
-                exit 1
-            fi
-            cp "$OVMF_VARS_SRC" "$OVMF_VARS"
-        fi
-
-        echo "==> Booting ${DISK} in QEMU (UEFI, KVM)..."
-        echo "    Firmware: ${OVMF_CODE}"
-        echo "    RAM: {{vm_ram}}M, CPUs: {{vm_cpus}}"
-        echo "    Serial debug shell on ttyS1 available via QEMU monitor"
-        echo ""
-
-        qemu-system-x86_64 \
-            -enable-kvm \
-            -m "{{vm_ram}}" \
-            -cpu host \
-            -smp "{{vm_cpus}}" \
-            -drive file="${DISK}",format=raw,if=virtio \
-            -drive if=pflash,format=raw,readonly=on,file="${OVMF_CODE}" \
-            -drive if=pflash,format=raw,file="${OVMF_VARS}" \
-            -device virtio-vga \
-            -display gtk \
-            -device virtio-keyboard \
-            -device virtio-mouse \
-            -device virtio-net-pci,netdev=net0 \
-            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 \
-            -chardev stdio,id=char0,mux=on,signal=off \
-            -serial chardev:char0 \
-            -serial chardev:char0 \
-            -mon chardev=char0
-
-    else
-        echo "==> qemu-system-x86_64 not found, falling back to docker.io/qemux/qemu-docker..."
-
-        # Check for qcow2 image, prefer it if exists
-        BOOT_MOUNT="/boot.img"
-        if [ -e "{{base_dir}}/bootable.qcow2" ]; then
-            DISK=$(realpath "{{base_dir}}/bootable.qcow2")
-            BOOT_MOUNT="/boot.qcow2"
-        fi
-
-        # Determine which port to use (adapted from user snippet)
-        port=8006
-        while grep -q :${port} <<< $(ss -tunalp); do
-            port=$(( port + 1 ))
-        done
-        echo "==> Web/VNC accessible at http://localhost:${port}"
-
-        # Try to open browser
-        xdg-open "http://localhost:${port}" &>/dev/null || true
-
-        # Run via podman
-        # Per docs: mounting to /boot.img or /boot.qcow2 bypasses BOOT and uses the local file directly
-        podman run \
-            --rm --privileged \
-            --device /dev/kvm \
-            --pull=always \
-            --publish "127.0.0.1:${port}:8006" \
-            --publish "127.0.0.1:2222:22" \
-            --env "USER_PORTS=22" \
-            --env "NETWORK=user" \
-            --env "CPU_CORES={{vm_cpus}}" \
-            --env "RAM_SIZE={{vm_ram}}" \
-            --env "TPM=y" \
-            --env "BOOT_MODE=${BOOT_MODE:-uefi}" \
-            --env "ARGUMENTS=-snapshot" \
-            --volume "${DISK}:${BOOT_MOUNT}" \
-            ghcr.io/qemus/qemu:latest
+        cp "$OVMF_VARS_SRC" "$OVMF_VARS"
     fi
+
+    echo "==> Booting ${DISK} in QEMU (UEFI, KVM)..."
+    echo "    Firmware: ${OVMF_CODE}"
+    echo "    RAM: {{vm_ram}}M, CPUs: {{vm_cpus}}"
+    echo ""
+
+    qemu-system-x86_64 \
+        -enable-kvm \
+        -m "{{vm_ram}}" \
+        -cpu host \
+        -smp "{{vm_cpus}}" \
+        -drive file="${DISK}",format=raw,if=virtio \
+        -drive if=pflash,format=raw,readonly=on,file="${OVMF_CODE}" \
+        -drive if=pflash,format=raw,file="${OVMF_VARS}" \
+        -device virtio-vga \
+        -display gtk \
+        -device virtio-keyboard \
+        -device virtio-mouse \
+        -device virtio-net-pci,netdev=net0 \
+        -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 \
+        -chardev stdio,id=char0,mux=on,signal=off \
+        -serial chardev:char0 \
+        -serial chardev:char0 \
+        -mon chardev=char0
 
 [group('vm')]
 [doc('Install the image to a disk with bootc, boot it in QEMU, check composefs + graphical.target')]
@@ -722,7 +655,6 @@ install-test $base_dir=base_dir:
     done
     [ -n "$code" ] && [ -n "$vsrc" ] || { echo "ERROR: OVMF firmware not found" >&2; exit 1; }
     cp "$vsrc" "$vars"
-    SUDO_CMD=""; [ "$(id -u)" -eq 0 ] || SUDO_CMD="sudo"
 
     echo "==> Booting the installed disk (serial log: $log)..."
     $SUDO_CMD qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 4096 -smp 2 \
@@ -756,161 +688,10 @@ install-test $base_dir=base_dir:
     fi
     echo "PASS: installed image boots to graphical.target on the composefs backend"
 
-# ── Convert to qcow2 ──────────────────────────────────────────────────
-# Convert raw disk image to qcow2 format for better performance/compat.
-[group('vm')]
-[doc('Convert the raw disk image to qcow2')]
-convert-to-qcow2 $base_dir=base_dir:
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    RAW="{{base_dir}}/bootable.raw"
-    QCOW2="{{base_dir}}/bootable.qcow2"
-
-    if [ ! -e "$RAW" ]; then
-        echo "ERROR: ${RAW} not found. Run 'just generate-bootable-image' first." >&2
-        exit 1
-    fi
-
-    echo "==> Converting ${RAW} to ${QCOW2}..."
-
-    if command -v qemu-img &>/dev/null; then
-        qemu-img convert -f raw -O qcow2 "$RAW" "$QCOW2"
-    else
-        # Use the same container image to run qemu-img
-        echo "    Using containerized qemu-img..."
-        podman run --rm \
-            -v "{{base_dir}}:/data" \
-            --entrypoint qemu-img \
-            ghcr.io/qemus/qemu:latest \
-            convert -f raw -O qcow2 "/data/bootable.raw" "/data/bootable.qcow2"
-    fi
-    echo "==> Conversion complete: ${QCOW2}"
-
-# ── Show me the future ────────────────────────────────────────────────
-# The full end-to-end: build the OCI image, install it to a bootable
-# disk, and launch it in a QEMU VM. One command to rule them all.
-# Uses charm.sh gum for styled output when available.
+# ── End to end ───────────────────────────────────────────────────────
 [group('vm')]
 [doc('Build, install to disk and boot in QEMU, end to end')]
-show-me-the-future:
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    # ── Helpers ───────────────────────────────────────────────────
-    HAS_GUM=false
-    command -v gum &>/dev/null && [[ -t 1 ]] && HAS_GUM=true
-
-    OVERALL_START=$SECONDS
-
-    format_time() {
-        local secs=$1
-        if (( secs >= 3600 )); then
-            printf '%dh %02dm %02ds' $((secs / 3600)) $(((secs % 3600) / 60)) $((secs % 60))
-        elif (( secs >= 60 )); then
-            printf '%dm %02ds' $((secs / 60)) $((secs % 60))
-        else
-            printf '%ds' "$secs"
-        fi
-    }
-
-    step_start() {
-        local name=$1
-        if $HAS_GUM; then
-            gum style --foreground 212 --bold "◔ ${name}..."
-        else
-            echo "==> ${name}..."
-        fi
-    }
-
-    step_done() {
-        local name=$1 elapsed=$2
-        if $HAS_GUM; then
-            gum style --foreground 46 "● ${name} ($(format_time "$elapsed"))"
-        else
-            echo "==> ${name} done ($(format_time "$elapsed"))"
-        fi
-    }
-
-    step_failed() {
-        local name=$1 elapsed=$2
-        if $HAS_GUM; then
-            gum style --foreground 196 "◍ ${name} FAILED ($(format_time "$elapsed"))"
-        else
-            echo "==> ${name} FAILED ($(format_time "$elapsed"))"
-        fi
-    }
-
-    run_step() {
-        local name=$1; shift
-        step_start "$name"
-        local start=$SECONDS
-        if "$@"; then
-            step_done "$name" $((SECONDS - start))
-        else
-            step_failed "$name" $((SECONDS - start))
-            echo ""
-            if $HAS_GUM; then
-                gum style --foreground 196 --border rounded --align center --padding "1 2" \
-                    'BUILD FAILED' \
-                    "Failed: ${name}" \
-                    "Total elapsed: $(format_time $((SECONDS - OVERALL_START)))"
-            else
-                echo "BUILD FAILED: ${name}"
-                echo "Total elapsed: $(format_time $((SECONDS - OVERALL_START)))"
-            fi
-            exit 1
-        fi
-    }
-
-    # ── Banner ────────────────────────────────────────────────────
-    if $HAS_GUM; then
-        TERM_WIDTH=$(tput cols 2>/dev/null || echo 80)
-        BANNER_WIDTH=$((TERM_WIDTH > 62 ? 60 : TERM_WIDTH - 4))
-        gum style \
-            --foreground 212 \
-            --border-foreground 212 \
-            --border double \
-            --align center \
-            --width $BANNER_WIDTH \
-            --margin "1 2" \
-            --padding "1 4" \
-            'SHOW ME THE FUTURE' \
-            'Building Mercury from source and booting it in a VM'
-    else
-        echo ""
-        echo "=== SHOW ME THE FUTURE ==="
-        echo "Building Mercury from source and booting it in a VM"
-    fi
-    echo ""
-
-    # ── Steps ─────────────────────────────────────────────────────
-    run_step "Build OCI image" just build
-    echo ""
-    run_step "Bootable disk" just generate-bootable-image
-    echo ""
-
-    # Step 3: VM is interactive -- just announce it
-    step_start "Launch VM"
-    just boot-vm
-    echo ""
-
-    # ── Completion ────────────────────────────────────────────────
-    if $HAS_GUM; then
-        gum style --foreground 46 "● Launch VM"
-        echo ""
-        gum style \
-            --foreground 46 \
-            --border-foreground 46 \
-            --border rounded \
-            --align center \
-            --width 42 \
-            --padding "1 2" \
-            'ALL STEPS COMPLETE' \
-            "Total: $(format_time $((SECONDS - OVERALL_START)))"
-    else
-        echo "==> All steps complete. Total: $(format_time $((SECONDS - OVERALL_START)))"
-    fi
+show-me-the-future: build generate-bootable-image boot-vm
 
 # ── Chunkah component ownership metadata ─────────────────────────────
 # Offline tests never pull images. The real BuildStream fixture is opt-in and
@@ -927,12 +708,9 @@ test-ownership-export:
     MERCURY_OWNERSHIP_EXPORT_TEST=1 python3 -m unittest scripts.test_ownership_export -v
 
 # ── Chunkah ──────────────────────────────────────────────────────────
-# Use the pre-built chunkah image from quay.io (v0.6.0).
-# coreos/chunkah#113 is closed — the resolution is this physical overlay+xattr
-# approach, not a libc fallback in chunkah. The overlay+fakecap-restore path
-# remains required because chunkah's rustix xattr backend uses raw syscalls that
-# bypass LD_PRELOAD, so xattrs must be physically applied to a writable overlay.
-# See also: projectbluefin/dakota#231.
+# Chunkah reads xattrs with raw syscalls that bypass fakecap's LD_PRELOAD, so
+# the component xattrs it groups by are written physically onto a writable
+# overlay of the image first (fakecap-restore).
 [group('build')]
 [doc('Rechunk an image into content-addressed layers with chunkah')]
 chunkify image_ref:
@@ -944,11 +722,6 @@ chunkify image_ref:
         exit 0
     fi
 
-    # Use sudo unless already root.
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
 
     echo "==> Chunkifying {{image_ref}}..."
 
@@ -1058,8 +831,6 @@ chunkify image_ref:
     # CHUNKAH_CONFIG_STR preserves OCI labels (containers.bootc=1).
     # chunkah image pinned by tag+digest for reproducibility.
     # Pre-pull with retries so transient registry 5xx errors don't abort the run.
-    # Note: coreos/chunkah#113 was closed — the resolution is this overlay+xattr approach,
-    # not a libc fallback in chunkah. The overlay+fakecap path stays required.
     CHUNKAH_REF="quay.io/coreos/chunkah:v0.6.0@sha256:ff8b8b466a942ec6000445d4001fc661e2fc5a952ad9ee29b4de9ab09d1d1708"
     for attempt in 1 2 3; do
         $SUDO_CMD podman pull "$CHUNKAH_REF" && break
@@ -1097,24 +868,12 @@ chunkify image_ref:
 
 # ── bcvk (fast VM testing) ───────────────────────────────────────────
 
-# Ensure bcvk is installed (auto-installs via cargo if missing)
+# bcvk is a host tool; CI installs a pinned release (build.yml).
 _ensure-bcvk:
     #!/usr/bin/env bash
-    set -euo pipefail
-    if command -v bcvk &>/dev/null; then
-        exit 0
-    fi
-    echo "bcvk not found. Attempting to install via cargo..."
-    if command -v cargo &>/dev/null; then
-        cargo install --locked --git https://github.com/bootc-dev/bcvk bcvk
-    else
-        echo "ERROR: bcvk is not installed and cargo is not available for auto-install." >&2
-        echo "" >&2
-        echo "Install bcvk manually:" >&2
-        echo "  Cargo:       cargo install --locked --git https://github.com/bootc-dev/bcvk bcvk" >&2
-        echo "  Fedora 42+:  sudo dnf install bcvk" >&2
-        echo "" >&2
-        echo "Also ensure qemu-kvm and virtiofsd are installed on the host." >&2
+    if ! command -v bcvk &>/dev/null; then
+        echo "ERROR: bcvk is not installed (https://github.com/bootc-dev/bcvk/releases)." >&2
+        echo "It also needs qemu-kvm and virtiofsd on the host." >&2
         exit 1
     fi
 
@@ -1127,11 +886,6 @@ boot-fast: _ensure-bcvk
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # Use sudo unless already root
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
 
     if ! $SUDO_CMD podman image exists "{{image_name}}:{{image_tag}}"; then
         echo "ERROR: Image '{{image_name}}:{{image_tag}}' not found in podman." >&2
@@ -1148,126 +902,6 @@ boot-fast: _ensure-bcvk
         --vcpus "{{vm_cpus}}" \
         "localhost/{{image_name}}:{{image_tag}}"
 
-# Interactive debug session — boots the image, captures serial console and systemd
-# journal on exit. Artifacts are saved to ./debug-session/ for bug reports.
-# Requires: bcvk, qemu-kvm, virtiofsd
-[group('vm')]
-[doc('Boot interactively and save console + journal to ./debug-session')]
-debug-session: _ensure-bcvk
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    VM_NAME="mercury-debug-$$"
-    SESSION_DIR="./debug-session"
-    START_TS=$(date +%s)
-
-    # Use sudo unless already root
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
-
-    if ! $SUDO_CMD podman image exists "{{image_name}}:{{image_tag}}"; then
-        echo "ERROR: Image '{{image_name}}:{{image_tag}}' not found in podman." >&2
-        echo "Run 'just build' first to build and export the OCI image." >&2
-        exit 1
-    fi
-
-    cleanup() {
-        set +e
-        END_TS=$(date +%s)
-        DURATION=$((END_TS - START_TS))
-
-        # Capture console log via podman logs (works even if guest hung/crashed)
-        $SUDO_CMD podman logs "$VM_NAME" > "${SESSION_DIR}/serial.log" 2>/dev/null || true
-
-        # Capture journal and summary via SSH if VM is still reachable
-        KERNEL="unknown"
-        FAILED_DISPLAY="none"
-        if $SUDO_CMD bcvk ephemeral ssh "$VM_NAME" -- true 2>/dev/null; then
-            echo "==> Capturing systemd journal..."
-            $SUDO_CMD bcvk ephemeral ssh "$VM_NAME" -- journalctl -b --no-pager > "${SESSION_DIR}/journal.log" 2>/dev/null || true
-
-            KERNEL=$($SUDO_CMD bcvk ephemeral ssh "$VM_NAME" -- uname -r 2>/dev/null || echo "unknown")
-            FAILED=$($SUDO_CMD bcvk ephemeral ssh "$VM_NAME" -- systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -10 | paste -sd ',' 2>/dev/null || true)
-            if [ -n "$FAILED" ]; then FAILED_DISPLAY="$FAILED"; fi
-        fi
-
-        {
-            echo "Debug session: {{image_name}}:{{image_tag}}"
-            echo "Duration: ${DURATION}s"
-            echo "Kernel: ${KERNEL}"
-            echo "Failed units: ${FAILED_DISPLAY}"
-            echo ""
-            echo "Artifacts:"
-            echo "  serial.log   — full serial console from boot"
-            echo "  journal.log  — systemd journal from this boot"
-            echo "  summary.txt  — this file"
-            echo ""
-            echo "Include these artifacts when filing an issue at:"
-            echo "  https://github.com/siddhj2206/mercury/issues"
-        } > "${SESSION_DIR}/summary.txt"
-
-        echo ""
-        echo "==> Debug session artifacts in ${SESSION_DIR}/"
-        if [[ -f "${SESSION_DIR}/serial.log" ]]; then
-            echo "    serial.log   ($(du -sh "${SESSION_DIR}/serial.log" | cut -f1)) — full serial console from boot"
-        fi
-        if [[ -f "${SESSION_DIR}/journal.log" ]]; then
-            echo "    journal.log  ($(du -sh "${SESSION_DIR}/journal.log" | cut -f1)) — systemd journal from this boot"
-        fi
-        if [[ -f "${SESSION_DIR}/summary.txt" ]]; then
-            echo "    summary.txt  — session summary"
-        fi
-        echo ""
-        echo "File an issue with the artifacts above:"
-        echo "  https://github.com/siddhj2206/mercury/issues"
-
-        echo "==> Tearing down VM ${VM_NAME}..."
-        $SUDO_CMD bcvk ephemeral rm -f "$VM_NAME" 2>/dev/null || true
-    }
-    trap cleanup EXIT
-
-    mkdir -p "${SESSION_DIR}"
-
-    echo "==> debug-session: booting {{image_name}}:{{image_tag}} with serial capture..."
-    echo "    RAM: {{vm_ram}}M, CPUs: {{vm_cpus}}"
-    echo "    Artifacts will be saved to ${SESSION_DIR}/"
-    echo ""
-
-    # Launch VM detached; -K enables bcvk ephemeral ssh, --console routes guest
-    # serial output to podman logs for reliable capture even when guest is hung
-    $SUDO_CMD bcvk ephemeral run -d --rm -K --console \
-        --memory "{{vm_ram}}M" \
-        --vcpus "{{vm_cpus}}" \
-        --name "$VM_NAME" \
-        "localhost/{{image_name}}:{{image_tag}}"
-
-    # Wait for SSH to become available
-    echo "==> Waiting for VM to boot..."
-    ELAPSED=0
-    TIMEOUT=120
-    while [ $ELAPSED -lt "$TIMEOUT" ]; do
-        if $SUDO_CMD bcvk ephemeral ssh "$VM_NAME" -- true 2>/dev/null; then
-            break
-        fi
-        sleep 5
-        ELAPSED=$((ELAPSED + 5))
-        printf '.' >&2
-    done
-    echo ""
-
-    if [ $ELAPSED -ge "$TIMEOUT" ]; then
-        echo "FAIL: SSH did not become available within ${TIMEOUT}s" >&2
-        exit 1
-    fi
-    echo "==> VM ready after ~${ELAPSED}s. Starting interactive session."
-    echo "    Reproduce your bug here. Exit the shell when done (Ctrl+D)."
-    echo ""
-
-    # Drop user into interactive SSH session
-    $SUDO_CMD bcvk ephemeral ssh "$VM_NAME"
-
 # Automated boot smoke test — boots the image, verifies graphical.target is reached, exits 0/1.
 # Non-interactive. Intended for CI and agent verification loops.
 # Requires: bcvk, qemu-kvm, virtiofsd
@@ -1283,11 +917,6 @@ boot-test: _ensure-bcvk
     STATUS=1
     mkdir -p "$LOG_DIR"
 
-    # Use sudo unless already root
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
 
     if ! $SUDO_CMD podman image exists "{{image_name}}:{{image_tag}}"; then
         echo "ERROR: Image '{{image_name}}:{{image_tag}}' not found in podman." >&2
@@ -1438,21 +1067,6 @@ boot-test: _ensure-bcvk
     fi
     exit $STATUS
 
-# Inspect the built bootc image.
-[group('info')]
-[doc('Inspect the built bootc image')]
-inspect: _ensure-bcvk
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    # Use sudo unless already root
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
-
-    $SUDO_CMD bcvk images list
-
 # ── SBOM ─────────────────────────────────────────────────────────────
 # Generate a BST-native SBOM (SPDX 2.3) using buildstream-sbom.
 # Reads directly from BST element metadata — captures all ~1100+ elements
@@ -1579,11 +1193,6 @@ lint:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # Use sudo unless already root
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
 
     echo "==> Linting {{image_name}}:{{image_tag}} with bootc container lint..."
     $SUDO_CMD podman run --rm --privileged --pull=never \
@@ -1601,19 +1210,14 @@ lint:
 
 # ── Swap audit ───────────────────────────────────────────────────────
 # Assert the image's swap architecture: zram disabled, zswap kargs present,
-# swapfile units wired. Guards against the #1131 overlap regression where the
-# upstream zram-generator config silently won over the intended override.
+# swapfile units wired. Guards against the upstream zram-generator config
+# silently winning over Mercury's override through a staging overlap.
 [group('check')]
 [doc('Assert memory setup: zram off, zswap + swapfile, systemd-oomd policy')]
 swap-audit:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # Use sudo unless already root
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
-    fi
 
     echo "==> Auditing swap/zram configuration in {{image_name}}:{{image_tag}}..."
     $SUDO_CMD podman run --rm --pull=never \
