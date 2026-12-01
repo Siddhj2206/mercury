@@ -1,0 +1,64 @@
+# nx 2.0 Phase 3 spike (github.com/Siddhj2206/nx docs/plan-2.0.md): build
+# the devel extension's tree, measure it, and build native code against the
+# published image with it overlaid. Runs only on pushes to the spike
+# branch; delete with the branch.
+name: Spike devel extension
+
+on:
+  push:
+    branches: [nx2/devel-extension]
+
+permissions: read-all
+
+jobs:
+  devel:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/powershell /usr/lib/swift || true
+          docker image prune -af 2>/dev/null || true
+          df -h /
+
+      - name: Build devel/layer.bst
+        uses: ./.github/actions/bst-build
+        with:
+          targets: devel/layer.bst
+          cache-push: 'false'
+          registry-token: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
+          log-name: buildstream-logs-devel
+
+      - name: Check out the layer and measure it
+        run: |
+          just bst artifact checkout devel/layer.bst --directory /src/devel-layer
+          sudo du -sh devel-layer
+          echo "files: $(sudo find devel-layer -type f | wc -l)"
+          sudo du -sh devel-layer/usr/* | sort -h | tail -8
+          sudo apt-get install -y -qq erofs-utils >/dev/null
+          sudo mkfs.erofs -z lz4hc -E fragments,dedupe devel.erofs devel-layer >/dev/null
+          sudo mkfs.erofs -z zstd devel-zstd.erofs devel-layer >/dev/null 2>&1 || true
+          ls -la devel*.erofs
+          zstd -T0 -10 -q -o devel.tar.zst --stdin < <(sudo tar -C devel-layer -c .) || true
+          ls -la devel.tar.zst
+
+      - name: Build native code against the image with the layer
+        run: |
+          sudo podman pull -q ghcr.io/siddhj2206/mercury:latest
+          sudo podman run --rm --network host \
+            -v "$PWD/devel-layer:/devel:ro" -v "$PWD/scripts/devel:/t:ro" \
+            ghcr.io/siddhj2206/mercury:latest bash /t/test-in-image.sh
