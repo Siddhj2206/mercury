@@ -1,9 +1,6 @@
 # Ignore Python local cache across repo
 **/__pycache__/
 
-# Debug session artifacts
-debug-session/
-
 # Ignore BuildStream local state
 .bst
 .bst2
@@ -19,9 +16,7 @@ debug-session/
 
 # Git worktrees
 .worktrees/
-files/xattr-db/
 files/fakecap/fakecap-restore
-files/fakecap/fakecap.so
 
 # Secure Boot signing key, written by CI or just secure-boot-keygen
 files/boot-keys/private/*
@@ -32,7 +27,6 @@ files/boot-keys/private/*
 
 # Local build/boot-test outputs
 .build-logs/
-bootable.qcow2
 
 # just install-test outputs
 install-test.raw

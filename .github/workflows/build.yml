@@ -269,7 +269,7 @@ jobs:
           BUILD_IMAGE_NAME: ${{ env.IMAGE_NAME }}
           BUILD_SECURE_BOOT_SIGNING: ${{ env.SIGN }}
           OCI_IMAGE_REVISION: ${{ github.sha }}
-        run: just export default
+        run: just export
 
       - name: Remove Secure Boot signing key
         if: always() && env.SIGN == 'true'

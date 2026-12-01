@@ -133,7 +133,7 @@ validation is a separate Mercury design choice, not a Chunkah requirement.
 ### Chunkah metadata validation
 
 The offline metadata, recipe failure-path and metadata regression tests run
-with `just check-publish-workflow` (also part of `just validate`). The explicit
+with `just test` (also part of `just validate`). The explicit
 export and cold-cache tests use `BST_RUNNER`, an executable checkout adapter,
 without rewriting the production Justfile. The runner receives the arguments
 to `just bst` unchanged and supplies its own BuildStream flags/environment.

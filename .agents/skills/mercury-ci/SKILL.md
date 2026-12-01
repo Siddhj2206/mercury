@@ -35,7 +35,7 @@ Workflow YAML in `.github/workflows/` is the current source of truth. Do not rel
 2. **Inspect at Run SHA**: Read the workflow YAML at the exact commit that executed.
 3. **Isolate Root Cause**: Distinguish syntax/permission failure (zero jobs run), source fetch failure, cache proxy failure (`logs/cache-proxy.log` in the `buildstream-logs-<slice>` or `buildstream-logs-x86_64` artifact), a time-budget stop (a continuation run follows), or BST compilation error.
 4. **Enforce Least Privilege**: PR jobs never receive `MERCURY_SECURE_BOOT_KEY` and never push; fork PRs cannot get the `build` label gate.
-5. **Validate Locally**: Run `just check-publish-workflow` and `just validate` before submitting.
+5. **Validate Locally**: Run `just test` and `just validate` before submitting.
 
 ## Invariants
 
@@ -65,7 +65,7 @@ Workflow YAML in `.github/workflows/` is the current source of truth. Do not rel
 
 ## Verification
 
-- [ ] `just check-publish-workflow` passes
+- [ ] `just test` passes
 - [ ] `just test-cache-proxy` passes when the cache proxy changes
 - [ ] All modified workflow files pass YAML linting and schema validation
 - [ ] Third-party actions are pinned to full commit SHAs with version comments
