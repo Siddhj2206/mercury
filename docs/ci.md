@@ -8,12 +8,11 @@ with this page.
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `validate.yml` | PRs and pushes to `main`, merge queue | Script checks, patch drift, BST element graph, zizmor workflow lint |
-| `build.yml` | Relevant pushes to `main`, `build`-labeled same-repo PRs, manual, self-dispatched continuations | Parallel BST slice builds (main) → BST image build → export → chunkify → lint → boot test; on main also Secure-Boot sign, push `:sha`, keyless cosign sign+verify, tag `:latest` and `:VERSION.DATE` |
+| `build.yml` | Relevant pushes to `main`, `build`-labeled same-repo PRs, manual, self-dispatched continuations | Parallel BST slice builds (main) → BST image build → export → chunkify → lint → boot test; on main also Secure-Boot sign, push `:sha`, keyless cosign sign+verify, tag `:latest` and `:VERSION.DATE`, then attest an SPDX SBOM (`just sbom`) to the digest |
 | `update-sources.yml` | Daily schedule, manual | Updates `.bst` source pins per group in `updates.toml`; one PR per group |
 | `update-automerge.yml` | `Build Mercury` completes | Merges `automerge`-labeled update PRs after Validate and the boot-tested build pass on their head commit |
 | `build-health.yml` | Daily schedule, manual | Opens an issue when main stops publishing; closes it once main builds again |
 | `prune-bst-cache.yml` | Weekly schedule, manual (report only unless `delete`) | Deletes cache packs older than 30 days outside the image's closure |
-| `vulnerability-scan.yml` | Weekly schedule, manual | Trivy scan of `:latest`, results to code scanning |
 | `scorecard.yml` | Weekly schedule, pushes to `main` | OpenSSF Scorecard supply-chain analysis |
 | `validate-renovate.yml` | Changes to `renovate.json5` | Config validation |
 
@@ -135,6 +134,4 @@ to a file for the signing pass and removed in an `if: always()` step.
 Every action is pinned to a full commit SHA with a version comment;
 the `no-floating-action-tags` pre-commit hook enforces it. The comment names
 the exact release (`# v2.90.11`, not `# v2`): zizmor's online audit fails
-Validate as soon as a floating major tag moves past the pinned commit. Trivy runs as a
-container image instead of an action for the same reason (pin its digest to
-make it fully immutable).
+Validate as soon as a floating major tag moves past the pinned commit.

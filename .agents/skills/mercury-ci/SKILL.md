@@ -27,10 +27,9 @@ Workflow YAML in `.github/workflows/` is the current source of truth. Do not rel
 
 1. **Route the Workflow**: Identify the failing workflow:
    - `validate.yml`: PR and push static checks — script checks, patch drift, BST element graph, zizmor
-   - `build.yml`: parallel BST slice jobs (`slice (kernel|desktop|userland)`, main only) → BST image build (`build`) → export → chunkify → `bootc container lint` → boot test; on `main` additionally Secure-Boot sign, push `:<sha>`, keyless cosign sign+verify, tag `:latest` and `:$VERSION.$DATE`
+   - `build.yml`: parallel BST slice jobs (`slice (kernel|desktop|userland)`, main only) → BST image build (`build`) → export → chunkify → `bootc container lint` → boot test; on `main` additionally Secure-Boot sign, push `:<sha>`, keyless cosign sign+verify, tag `:latest` and `:$VERSION.$DATE`, then the `sbom` job attests an SPDX SBOM to the digest
    - `update-sources.yml`: daily `.bst` source updates, one `auto/update-<group>` PR per group in `updates.toml`
    - `update-automerge.yml`: merges `automerge`-labeled update PRs after the boot-tested build; `build-health.yml` opens an issue when main stops publishing
-   - `vulnerability-scan.yml`: weekly Trivy scan of `:latest`
    - `scorecard.yml`, `validate-renovate.yml`: supply-chain and Renovate plumbing (Renovate merges its own green PRs)
 2. **Inspect at Run SHA**: Read the workflow YAML at the exact commit that executed.
 3. **Isolate Root Cause**: Distinguish syntax/permission failure (zero jobs run), source fetch failure, cache proxy failure (`logs/cache-proxy.log` in the `buildstream-logs-<slice>` or `buildstream-logs-x86_64` artifact), a time-budget stop (a continuation run follows), or BST compilation error.
@@ -39,7 +38,7 @@ Workflow YAML in `.github/workflows/` is the current source of truth. Do not rel
 
 ## Invariants
 
-- **Third-Party Actions**: Pin all third-party actions to full 40-character commit SHAs with an inline comment naming the exact release (`# v2.90.11`, never a floating `# v2`, which fails zizmor once the tag moves); the `no-floating-action-tags` pre-commit hook enforces it. Trivy runs as a pinned container image for the same reason.
+- **Third-Party Actions**: Pin all third-party actions to full 40-character commit SHAs with an inline comment naming the exact release (`# v2.90.11`, never a floating `# v2`, which fails zizmor once the tag moves); the `no-floating-action-tags` pre-commit hook enforces it.
 - **Single Stream**: One image, one stream. Every successful `main` build publishes `:<sha>` (immutable), `:latest` (rolling), and `:VERSION.DATE` (`YYYY.MM.DD`, for pinning/rollback). There is no `testing`/`next`/`stable` promotion and no rollback workflow — roll back by rebasing to a dated tag or reverting the merge.
 - **Artifact Cache**: `just cache-proxy` runs `scripts/bst_ghcr_cache.py`, a localhost BuildStream remote storing one pack per artifact in the `mercury-bst-cache` ghcr package. It pulls lazily, pushes each artifact as it is built (main only), skips artifacts the public caches serve, and refuses all source pushes. Any job that stages the Secure Boot key runs it read-only. Never cache with tarballs of the whole CAS or `actions/cache`: restores grow without bound and a timed-out run loses its work.
 - **Upstream Pin Freshness**: `gbm.gnome.org` keeps only recent `gnome-51` artifacts. A stale `gnome-build-meta.bst` pin misses nearly every GNOME element even though its keys match upstream; when a junction patch stops applying, fix or drop it so the tracker can move the pin.
