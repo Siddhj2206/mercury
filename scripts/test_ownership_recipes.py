@@ -1,4 +1,4 @@
-"""Offline regression tests for recipe identity, runner wiring and cleanup."""
+"""Offline regression tests for the chunkify recipe: identity, wiring and cleanup."""
 import json
 import os
 import shutil
@@ -6,46 +6,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from scripts import ownership_metadata as metadata
-from scripts.test_ownership_cold_cache import cleanup_resources
 
 REPO = Path(__file__).resolve().parents[1]
 IMAGE_ID = "a" * 64
-
-
-class ColdCleanupTests(unittest.TestCase):
-    def test_diagnostic_failures_do_not_prevent_cleanup(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "receiver.cid").write_text("b" * 64)
-            # Exercise fingerprint read failure and evidence write failure.
-            for refs in (["missing/ref"], []):
-                with self.subTest(refs=refs):
-                    with mock.patch("scripts.test_ownership_cold_cache.subprocess.run") as run:
-                        errors = cleanup_resources(root, [IMAGE_ID], root / "absent", root, refs, {})
-                    self.assertTrue(any("fingerprints" in error for error in errors))
-                    self.assertEqual(sum("container log" in error for error in errors), 2)
-                    commands = [call.args[0] for call in run.call_args_list]
-                    for cid in (IMAGE_ID, "b" * 64):
-                        self.assertIn(["podman", "rm", "-f", "--ignore", cid], commands)
-                    self.assertIn(["podman", "unshare", "rm", "-rf", "--", str(root)], commands)
-
-    def test_failed_container_removal_preserves_storage_but_attempts_others(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-
-            def run(command, **kwargs):
-                if command[:3] == ["podman", "rm", "-f"] and command[-1] == IMAGE_ID:
-                    raise subprocess.CalledProcessError(1, command)
-
-            with mock.patch("scripts.test_ownership_cold_cache.subprocess.run", side_effect=run) as calls:
-                errors = cleanup_resources(root, [IMAGE_ID, "b" * 64], root, root, [], {})
-            commands = [call.args[0] for call in calls.call_args_list]
-            self.assertIn(["podman", "rm", "-f", "--ignore", "b" * 64], commands)
-            self.assertFalse(any(command[:2] == ["podman", "unshare"] for command in commands))
-            self.assertTrue(any("preserving temporary directory" in error for error in errors))
 
 
 @unittest.skipUnless(shutil.which("just"), "requires just")
@@ -125,12 +90,12 @@ elif name == "umount":
         tree = metadata.snapshot(image)
         payload = metadata._final_payload(tree, {"tool": {"component": "fixture", "interval": "weekly",
                                             "producer": "fixture"}}, "fixture/key", "0" * 64,
-                                          "amd64", "default", "sha256:" + "0" * 64)
+                                          "amd64", "sha256:" + "0" * 64)
         payload.update(binding="final-image", image_id=IMAGE_ID)
         self.manifest = folder / "fakecap-manifest.tsv"
         sidecar = folder / "ownership-final.json"
         metadata._write_json(sidecar, payload)
-        metadata.validate_exported(image, sidecar, None, None, self.manifest)
+        metadata.validate_exported(image, sidecar, None, self.manifest)
 
     def run_recipe(self, *args, **environment):
         return subprocess.run(["just", *args], cwd=self.root, env=dict(self.env, **environment),

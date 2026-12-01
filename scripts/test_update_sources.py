@@ -4,7 +4,6 @@ import contextlib
 import io
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 import textwrap

@@ -31,7 +31,6 @@ variables:
   # Baked into org.opencontainers.image.ref.name: the `bootc upgrade`
   # origin.
   image-repo: mercury
-  ownership-variant: default
 
 config:
   commands:
@@ -127,7 +126,7 @@ config:
       python3 /ownership-tool/ownership-tool/ownership_metadata.py finalize-oci \
         --layout "%{install-root}" --root /layer \
         --basis /ownership/ownership/basis.json \
-        --arch "%{go-arch}" --variant "%{ownership-variant}" \
+        --arch "%{go-arch}" \
         --output /ownership/final.json
       mkdir -p "%{install-root}/.mercury"
       cp /ownership/final.json "%{install-root}/.mercury/ownership-final.json"

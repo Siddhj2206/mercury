@@ -13,7 +13,6 @@ from pathlib import Path
 
 from scripts import oci_append_layer as append
 from scripts import ownership_metadata as metadata
-from scripts.test_ownership_oci import entry
 from scripts.test_ownership_overlay import BASE_OWNER, BOOT_OWNER, base_layer, boot_layer, structure
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +100,7 @@ class AppendLayerTests(unittest.TestCase):
         owners = {path: BASE_OWNER for path, record in tree.items() if record["type"] != "directory"}
         sidecar = self.tmp / "base.json"
         metadata._write_json(sidecar, metadata._final_payload(tree, owners, "fixture", "0" * 64,
-                                                              "amd64", "default", digest))
+                                                              "amd64", digest))
         basis = self.tmp / "boot-basis.json"
         kinds = structure(boot_layer())
         basis.write_text(json.dumps({"schema": 3, "layer_artifact": "fixture", "structure": kinds, "entries": [
@@ -109,7 +108,7 @@ class AppendLayerTests(unittest.TestCase):
         append.append_layer(self.base, self.layer, self.output, "Boot layer")
         final = self.tmp / "final.json"
         metadata.finalize_overlay(self.output, self.base, sidecar, basis, ["/usr/lib/modules"],
-                                  "amd64", "default", final, ["/usr/bin/tool"])
+                                  "amd64", final, ["/usr/bin/tool"])
         self.assertEqual(metadata._load_final(final)["oci_manifest_digest"],
                          metadata._manifest_from_layout(self.output)[1])
 

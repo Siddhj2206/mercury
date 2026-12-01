@@ -192,7 +192,7 @@ update-sources *FLAGS:
 [group('check')]
 [doc('Run the Python test suites CI enforces')]
 check-publish-workflow:
-    python3 -m unittest scripts.test_ownership_metadata scripts.test_ownership_oci scripts.test_ownership_overlay scripts.test_compare_oci_layers scripts.test_ownership_recipes
+    python3 -m unittest scripts.test_ownership_metadata scripts.test_ownership_oci scripts.test_ownership_overlay scripts.test_ownership_recipes scripts.test_oci_append_layer
     python3 -m unittest scripts.test_update_sources scripts.test_update_pr
     python3 -m unittest scripts.test_libvirt_packaging scripts.test_bst_wrapper scripts.test_prune_bst_cache
 
@@ -415,14 +415,12 @@ export:
     MOUNT=$($SUDO_CMD podman image mount "$FINAL_IMAGE_ID")
     cleanup_ownership() { $SUDO_CMD podman image umount "$FINAL_IMAGE_ID" >/dev/null 2>&1 || true; }
     trap cleanup_ownership EXIT
-    OWNERSHIP_VARIANT="default"
     OWNERSHIP_ARCH=$($SUDO_CMD podman image inspect --format '{{"{{"}}.Architecture{{"}}"}}' "$FINAL_IMAGE_ID")
     # The mounted root belongs to the same privileged store as Podman. Hashing
     # root-only files must use that privilege too, not the invoking user's UID.
     $SUDO_CMD python3 scripts/ownership_metadata.py rebind-exported \
         --root "$MOUNT" --sidecar "$OWNERSHIP_DIR/ownership-source.json" \
         --image-id "$FINAL_IMAGE_ID" --arch "$OWNERSHIP_ARCH" \
-        --variant "$OWNERSHIP_VARIANT" \
         --output "$OWNERSHIP_DIR/ownership-final.json" \
         --manifest "$OWNERSHIP_DIR/fakecap-manifest.tsv"
     if [ -n "$SUDO_CMD" ]; then
@@ -927,33 +925,6 @@ test-ownership-buildstream:
 [doc('Test non-root export in a disposable container')]
 test-ownership-export:
     MERCURY_OWNERSHIP_EXPORT_TEST=1 python3 -m unittest scripts.test_ownership_export -v
-
-# Isolated local CAS transfer and publisher test; shared BST cache is read-only.
-[group('ownership')]
-[doc('Test cold-cache CAS transfer between two refs')]
-test-ownership-cold-cache base_ref other_ref output:
-    python3 scripts/test_ownership_cold_cache.py "{{base_ref}}" "{{other_ref}}" "{{output}}"
-
-[group('ownership')]
-[doc('Validate a rootfs against its ownership sidecar')]
-ownership-validate root sidecar arch="" variant="" manifest="/tmp/mercury-ownership-manifest.tsv":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    args=(validate-exported --root "{{root}}" --sidecar "{{sidecar}}" --manifest "{{manifest}}")
-    [ -z "{{arch}}" ] || args+=(--arch "{{arch}}")
-    [ -z "{{variant}}" ] || args+=(--variant "{{variant}}")
-    python3 scripts/ownership_metadata.py "${args[@]}"
-
-[group('ownership')]
-[doc('Compare legacy and manifest-based ownership output')]
-ownership-compare legacy manifest output:
-    python3 scripts/ownership_metadata.py compare --legacy "{{legacy}}" --manifest "{{manifest}}" --output "{{output}}"
-
-# Compare equally compressed local OCI layouts, without registry publication.
-[group('ownership')]
-[doc('Compare two local OCI layouts layer by layer')]
-ownership-layer-compare old new output:
-    python3 -m scripts.compare_oci_layers "{{old}}" "{{new}}" "{{output}}"
 
 # ── Chunkah ──────────────────────────────────────────────────────────
 # Use the pre-built chunkah image from quay.io (v0.6.0).

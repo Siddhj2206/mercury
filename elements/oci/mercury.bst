@@ -27,7 +27,6 @@ build-depends:
       location: /append-tool
 
 variables:
-  ownership-variant: default
   efi-arch: x64
 
 config:
@@ -62,7 +61,7 @@ config:
         --require-base-path /usr/bin/bootctl \
         --require-base-path /usr/bin/systemd-cryptenroll \
         --require-base-path /usr/bin/od \
-        --arch "%{go-arch}" --variant "%{ownership-variant}" \
+        --arch "%{go-arch}" \
         --output /ownership/final.json
       mkdir -p "%{install-root}/.mercury"
       cp /ownership/final.json "%{install-root}/.mercury/ownership-final.json"

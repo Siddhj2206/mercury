@@ -424,7 +424,7 @@ def oci_snapshot(layout: Path) -> tuple[dict[str, dict[str, Any]], str]:
 
 
 def _final_payload(tree: dict[str, dict[str, Any]], owners: dict[str, dict[str, str]],
-                   layer_artifact: str, basis_digest: str, arch: str, variant: str,
+                   layer_artifact: str, basis_digest: str, arch: str,
                    oci_manifest_digest: str) -> dict[str, Any]:
     entries = []
     for relative, record in tree.items():
@@ -436,16 +436,16 @@ def _final_payload(tree: dict[str, dict[str, Any]], owners: dict[str, dict[str, 
             "interval": INTEGRATION_INTERVAL,
         })
         entries.append({"path": "/" + relative, **owner})
-    return {"schema": SCHEMA, "arch": arch, "variant": variant, "basis_sha256": basis_digest,
+    return {"schema": SCHEMA, "arch": arch, "basis_sha256": basis_digest,
             "layer_artifact": layer_artifact, "oci_manifest_digest": oci_manifest_digest,
             "binding": "oci-layout",
             "snapshot_sha256": _canonical(tree), "snapshot": tree, "entries": entries}
 
 
-def finalize_oci(layout: Path, root: Path, basis_path: Path, arch: str, variant: str, output: Path) -> None:
+def finalize_oci(layout: Path, root: Path, basis_path: Path, arch: str, output: Path) -> None:
     owners, _basis_structure, layer_artifact, basis_digest = _load_basis(basis_path)
     tree, manifest_digest = oci_snapshot(layout)
-    payload = _final_payload(tree, owners, layer_artifact, basis_digest, arch, variant, manifest_digest)
+    payload = _final_payload(tree, owners, layer_artifact, basis_digest, arch, manifest_digest)
     release = root / "usr/lib/os-release"
     release_record = tree.get("usr/lib/os-release")
     if release_record and release_record.get("type") == "file" and release.is_file() and not release.is_symlink():
@@ -487,7 +487,7 @@ def _owner(entry: Any, label: str) -> tuple[str, dict[str, str]]:
 
 
 def finalize_overlay(layout: Path, base_layout: Path, base_sidecar: Path, overlay_basis: Path,
-                     allow_prefixes: list[str], arch: str, variant: str, output: Path,
+                     allow_prefixes: list[str], arch: str, output: Path,
                      require_base_paths: list[str] = ()) -> None:
     """Bind ownership for a cached base image plus one additive boot layer.
 
@@ -502,7 +502,7 @@ def finalize_overlay(layout: Path, base_layout: Path, base_sidecar: Path, overla
     base = _load_final(base_sidecar)
     if base["binding"] != "oci-layout":
         _fail("base metadata is not bound to an OCI layout")
-    _check_identity(base, arch, variant)
+    _check_identity(base, arch)
     base_manifest, base_digest = _manifest_from_layout(base_layout)
     if base_digest != base["oci_manifest_digest"]:
         _fail("base sidecar is not bound to the staged base OCI layout")
@@ -555,7 +555,7 @@ def finalize_overlay(layout: Path, base_layout: Path, base_sidecar: Path, overla
     owners = {path: owner for path, owner in owners.items() if path not in overlay}
     owners.update(overlay_owners)
     payload = _final_payload(tree, owners, base["layer_artifact"], base["basis_sha256"],
-                             base["arch"], base["variant"], manifest_digest)
+                             base["arch"], manifest_digest)
     eligible = {path for path, record in tree.items() if record["type"] in ("file", "symlink")}
     if set(owners) != eligible:
         _fail(f"overlay ownership is incomplete (first: {sorted(eligible ^ set(owners))[:5]})")
@@ -577,7 +577,7 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
 
 def _load_final(path: Path) -> dict[str, Any]:
     data = _read_json(path)
-    required = {"schema", "arch", "variant", "basis_sha256", "layer_artifact", "oci_manifest_digest", "binding", "snapshot_sha256", "snapshot", "entries"}
+    required = {"schema", "arch", "basis_sha256", "layer_artifact", "oci_manifest_digest", "binding", "snapshot_sha256", "snapshot", "entries"}
     if data.get("schema") != SCHEMA or not required <= data.keys() or not isinstance(data["snapshot"], dict) or not isinstance(data["entries"], list):
         _fail(f"unsupported final metadata schema: {path}")
     if _canonical(data["snapshot"]) != data["snapshot_sha256"]:
@@ -642,11 +642,9 @@ def _validate_entries(entries: list[Any], actual: dict[str, Any]) -> list[dict[s
     return sorted(result, key=lambda entry: entry["path"])
 
 
-def _check_identity(final: dict[str, Any], arch: str | None, variant: str | None) -> None:
+def _check_identity(final: dict[str, Any], arch: str | None) -> None:
     if arch is not None and final["arch"] != arch:
         _fail(f"metadata architecture {final['arch']!r} does not match {arch!r}")
-    if variant is not None and final["variant"] != variant:
-        _fail(f"metadata variant {final['variant']!r} does not match {variant!r}")
 
 
 def _manifest_bytes(entries: list[dict[str, str]]) -> bytes:
@@ -680,7 +678,7 @@ def prepare_chunkify_manifest(sidecar: Path, image_id: str, manifest: Path, outp
 
 
 def rebind_exported(root: Path, source_sidecar: Path, image_id: str, arch: str | None,
-                    variant: str | None, output: Path, manifest: Path | None) -> None:
+                    output: Path, manifest: Path | None) -> None:
     """Validate Podman's squash transition and bind its exact final root.
 
     Podman's RUN container creates an empty /sys mount point when squashing an
@@ -693,7 +691,7 @@ def rebind_exported(root: Path, source_sidecar: Path, image_id: str, arch: str |
     final = _load_final(source_sidecar)
     if final["binding"] != "oci-layout":
         _fail("source metadata is not bound to an OCI layout")
-    _check_identity(final, arch, variant)
+    _check_identity(final, arch)
     expected, actual = final["snapshot"], snapshot(root)
     changed = [name for name in sorted(set(expected) | set(actual)) if expected.get(name) != actual.get(name)]
     remaining = set(changed)
@@ -722,9 +720,9 @@ def rebind_exported(root: Path, source_sidecar: Path, image_id: str, arch: str |
     _write_manifest(manifest_entries, manifest)
 
 
-def validate_exported(root: Path, sidecar: Path, arch: str | None, variant: str | None, manifest: Path | None) -> None:
+def validate_exported(root: Path, sidecar: Path, arch: str | None, manifest: Path | None) -> None:
     final = _load_final(sidecar)
-    _check_identity(final, arch, variant)
+    _check_identity(final, arch)
     expected, actual = final["snapshot"], snapshot(root)
     changed = [name for name in sorted(set(expected) | set(actual)) if expected.get(name) != actual.get(name)]
     if changed:
@@ -733,42 +731,21 @@ def validate_exported(root: Path, sidecar: Path, arch: str | None, variant: str 
     _write_manifest(manifest_entries, manifest)
 
 
-def compare(legacy: Path, manifest: Path, output: Path) -> None:
-    def records(path: Path) -> dict[str, tuple[str, str]]:
-        result = {}
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if line and not line.startswith("#"):
-                fields = line.split("\t")
-                if len(fields) != 3:
-                    _fail(f"malformed TSV row in {path}: {line!r}")
-                result[_relative(fields[0])] = (fields[1], fields[2])
-        return result
-    old, new = records(legacy), records(manifest)
-    changed = sorted(path for path in set(old) & set(new) if old[path] != new[path])
-    _write_json(output, {"legacy_effective_paths": len(old), "generated_paths": len(new),
-                         "legacy_only_paths": len(set(old) - set(new)), "generated_only_paths": len(set(new) - set(old)),
-                         "owner_or_interval_changes": len(changed), "changed_paths": changed})
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     verify = commands.add_parser("verify-basis"); verify.add_argument("--root", type=Path, required=True); verify.add_argument("--basis", type=Path, required=True)
-    final_oci = commands.add_parser("finalize-oci"); final_oci.add_argument("--layout", type=Path, required=True); final_oci.add_argument("--root", type=Path, required=True); final_oci.add_argument("--basis", type=Path, required=True); final_oci.add_argument("--arch", required=True); final_oci.add_argument("--variant", required=True); final_oci.add_argument("--output", type=Path, required=True)
-    rebind = commands.add_parser("rebind-exported"); rebind.add_argument("--root", type=Path, required=True); rebind.add_argument("--sidecar", type=Path, required=True); rebind.add_argument("--image-id", required=True); rebind.add_argument("--arch"); rebind.add_argument("--variant"); rebind.add_argument("--output", type=Path, required=True); rebind.add_argument("--manifest", type=Path)
-    validate = commands.add_parser("validate-exported"); validate.add_argument("--root", type=Path, required=True); validate.add_argument("--sidecar", type=Path, required=True); validate.add_argument("--arch"); validate.add_argument("--variant"); validate.add_argument("--manifest", type=Path)
-    overlay = commands.add_parser("finalize-overlay"); overlay.add_argument("--layout", type=Path, required=True); overlay.add_argument("--base-layout", type=Path, required=True); overlay.add_argument("--base-sidecar", type=Path, required=True); overlay.add_argument("--overlay-basis", type=Path, required=True); overlay.add_argument("--allow-prefix", action="append", default=[], required=True); overlay.add_argument("--require-base-path", action="append", default=[]); overlay.add_argument("--arch", required=True); overlay.add_argument("--variant", required=True); overlay.add_argument("--output", type=Path, required=True)
+    final_oci = commands.add_parser("finalize-oci"); final_oci.add_argument("--layout", type=Path, required=True); final_oci.add_argument("--root", type=Path, required=True); final_oci.add_argument("--basis", type=Path, required=True); final_oci.add_argument("--arch", required=True); final_oci.add_argument("--output", type=Path, required=True)
+    rebind = commands.add_parser("rebind-exported"); rebind.add_argument("--root", type=Path, required=True); rebind.add_argument("--sidecar", type=Path, required=True); rebind.add_argument("--image-id", required=True); rebind.add_argument("--arch"); rebind.add_argument("--output", type=Path, required=True); rebind.add_argument("--manifest", type=Path)
+    overlay = commands.add_parser("finalize-overlay"); overlay.add_argument("--layout", type=Path, required=True); overlay.add_argument("--base-layout", type=Path, required=True); overlay.add_argument("--base-sidecar", type=Path, required=True); overlay.add_argument("--overlay-basis", type=Path, required=True); overlay.add_argument("--allow-prefix", action="append", default=[], required=True); overlay.add_argument("--require-base-path", action="append", default=[]); overlay.add_argument("--arch", required=True); overlay.add_argument("--output", type=Path, required=True)
     prepare = commands.add_parser("prepare-chunkify"); prepare.add_argument("--sidecar", type=Path, required=True); prepare.add_argument("--image-id", required=True); prepare.add_argument("--manifest", type=Path, required=True); prepare.add_argument("--output", type=Path, required=True)
-    comparison = commands.add_parser("compare"); comparison.add_argument("--legacy", type=Path, required=True); comparison.add_argument("--manifest", type=Path, required=True); comparison.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "verify-basis": verify_basis(args.root, args.basis)
-        elif args.command == "finalize-oci": finalize_oci(args.layout, args.root, args.basis, args.arch, args.variant, args.output)
-        elif args.command == "finalize-overlay": finalize_overlay(args.layout, args.base_layout, args.base_sidecar, args.overlay_basis, args.allow_prefix, args.arch, args.variant, args.output, args.require_base_path)
-        elif args.command == "rebind-exported": rebind_exported(args.root, args.sidecar, args.image_id, args.arch, args.variant, args.output, args.manifest)
-        elif args.command == "validate-exported": validate_exported(args.root, args.sidecar, args.arch, args.variant, args.manifest)
-        elif args.command == "prepare-chunkify": prepare_chunkify_manifest(args.sidecar, args.image_id, args.manifest, args.output)
-        else: compare(args.legacy, args.manifest, args.output)
+        elif args.command == "finalize-oci": finalize_oci(args.layout, args.root, args.basis, args.arch, args.output)
+        elif args.command == "finalize-overlay": finalize_overlay(args.layout, args.base_layout, args.base_sidecar, args.overlay_basis, args.allow_prefix, args.arch, args.output, args.require_base_path)
+        elif args.command == "rebind-exported": rebind_exported(args.root, args.sidecar, args.image_id, args.arch, args.output, args.manifest)
+        else: prepare_chunkify_manifest(args.sidecar, args.image_id, args.manifest, args.output)
     except (OSError, ValueError) as error:
         print(f"ownership metadata: {error}", file=sys.stderr)
         return 1

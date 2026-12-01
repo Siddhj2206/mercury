@@ -65,7 +65,7 @@ class ExportPrivilegeTests(unittest.TestCase):
             tree, manifest_digest = metadata.oci_snapshot(layout)
             owners = {name: {"component": "fixture.bst", "producer": "fixture:fixture.bst", "interval": "monthly"}
                       for name, record in tree.items() if record["type"] in ("file", "symlink")}
-            payload = metadata._final_payload(tree, owners, "fixture/layer/key", "0" * 64, "amd64", "default", manifest_digest)
+            payload = metadata._final_payload(tree, owners, "fixture/layer/key", "0" * 64, "amd64", manifest_digest)
             payload["os_release_lines"] = ["NAME=Fixture\n", "VERSION_ID=0\n", "IMAGE_VERSION=0\n"]
             metadata._write_json(layout / ".mercury/ownership-final.json", payload)
 
