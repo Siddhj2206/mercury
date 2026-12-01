@@ -21,17 +21,8 @@
 - [ ] New BST elements wired into `deps.bst`
 - [ ] Patches in `patches/` regenerated if junction refs changed
 
-## Community verification (bug-fix PRs)
+## Reported bugs
 
-If this PR fixes a bug, add verify-steps to the issue so the community can confirm
-the fix works on their hardware after the next nightly ships:
-
-````markdown
-```verify
-# Steps for users to verify this fix:
-systemctl status <affected-service>
-# or whatever the user should check
-```
-````
-
-Users will run `ujust verify <issue-number>` which fetches these steps automatically.
+If this fixes a reported issue, link it (`Fixes #N`). Once the fix is in
+`:latest`, the reporter confirms it on their hardware with
+`mercury verify <issue-number>`.

@@ -238,7 +238,7 @@ tpm_suspend() {
         else
             rm -f "$tpm_state/$uuid"
             echo "Warning: could not keep TPM disk unlock working for $dev. Once Secure Boot"
-            echo "is on, unlock it with its passphrase and run 'ujust reseal-tpm-unlock'."
+            echo "is on, unlock it with its passphrase and run 'sudo /usr/libexec/mercury-secure-boot reseal'."
         fi
     done 3< <(luks_volumes)
 }
@@ -336,7 +336,7 @@ cmd_update() {
 }
 
 # Easy Anti-Cheat for Linux v2 requirements, checked the way Bazzite's
-# `ujust check-anticheat` does. EAC trusts kernels and MOKs signed by these
+# check-anticheat recipe does. EAC trusts kernels and MOKs signed by these
 # keys; Mercury's key is reported separately until Epic adds it.
 eac_requirements=https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2
 well_known_keys='Canonical Ltd\. Master Certificate Authority|Fedora Secure Boot CA|Universal Blue|Debian Secure Boot CA|openSUSE Secure Boot CA|SUSE Linux Enterprise Secure Boot CA|Rocky Linux Secure Boot Root CA|Microsoft (Corporation )?UEFI CA|AlmaLinux Secure Boot CA'
@@ -509,7 +509,7 @@ check_iommu() {
     elif [ "$handheld" -eq 1 ]; then
         pass "IOMMU enabled, passthrough disabled" "not required on handhelds"
     elif [ -n "$passthrough" ]; then
-        fail "IOMMU enabled, passthrough disabled" "remove the $passthrough kernel argument (see 'ujust kargs')"
+        fail "IOMMU enabled, passthrough disabled" "remove the $passthrough kernel argument (see /proc/cmdline)"
     elif grep -q GenuineIntel /proc/cpuinfo; then
         fail "IOMMU enabled, passthrough disabled" "turn on VT-d in your firmware settings"
     else
@@ -523,7 +523,7 @@ check_lockdown() {
     if [[ $mode == integrity || $mode == confidentiality ]]; then
         pass "Kernel lockdown" "mode is '$mode'"
     else
-        fail "Kernel lockdown" "mode is '${mode:-unavailable}'; Mercury sets lockdown=integrity, so check 'ujust kargs' for an override"
+        fail "Kernel lockdown" "mode is '${mode:-unavailable}'; Mercury sets lockdown=integrity, so check /proc/cmdline for an override"
     fi
 }
 

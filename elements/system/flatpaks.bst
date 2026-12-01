@@ -1,15 +1,8 @@
 # Mercury Flatpak preinstall declarations.
 #
-# Choice (port note): mercury keeps dakota's flatpak *.preinstall descriptor
-# approach rather than neptuno's single GKeyFile list. The mechanism is the
-# same either way — files land in /usr/share/flatpak/preinstall.d/ and the
-# first-boot/timer service consumes them — but splitting per-app files is the
-# established convention here (elements/mercury/flatpak-apps.bst) and lets
-# variants override single apps.
-#
-# NOTE: the default app set comes from neptuno's flatpaks/default.preinstall
-# (one [Flatpak Preinstall <id>] section per app in a single mercury.preinstall;
-# the format allows one file per app later if needed).
+# Files in /usr/share/flatpak/preinstall.d/ are consumed by the first-boot
+# and timer preinstall service. The default app set is one
+# [Flatpak Preinstall <id>] section per app in mercury.preinstall.
 #
 # system/overlay-shared.bst owns the mercury-flatpak-preinstall.{service,timer}
 # units; this element only drops the descriptor list.

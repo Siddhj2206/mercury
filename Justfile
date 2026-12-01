@@ -338,7 +338,6 @@ export:
     FINAL_NAME="{{image_name}}"
     FINAL_TAG="{{image_tag}}"
 
-
     echo "==> Exporting OCI image ($ELEMENT → ${FINAL_NAME}:${FINAL_TAG})..."
     rm -rf .build-out .build-ownership-source
     just bst artifact checkout "$ELEMENT" --directory /src/.build-out
@@ -428,7 +427,6 @@ export:
 push-local registry="localhost:5000":
     #!/usr/bin/env bash
     set -euo pipefail
-
 
     SOURCE_REF="{{image_name}}:{{image_tag}}"
     TARGET_REF="{{registry}}/{{image_name}}:{{image_tag}}"
@@ -722,7 +720,6 @@ chunkify image_ref:
         exit 0
     fi
 
-
     echo "==> Chunkifying {{image_ref}}..."
 
     # Resolve the mutable tag only once; config, metadata and mount use that ID.
@@ -886,7 +883,6 @@ boot-fast: _ensure-bcvk
     #!/usr/bin/env bash
     set -euo pipefail
 
-
     if ! $SUDO_CMD podman image exists "{{image_name}}:{{image_tag}}"; then
         echo "ERROR: Image '{{image_name}}:{{image_tag}}' not found in podman." >&2
         echo "Run 'just build' first to build and export the OCI image." >&2
@@ -916,7 +912,6 @@ boot-test: _ensure-bcvk
     LOG_DIR="$(realpath -m "${BOOT_TEST_LOG_DIR:-logs/boot-test}")"
     STATUS=1
     mkdir -p "$LOG_DIR"
-
 
     if ! $SUDO_CMD podman image exists "{{image_name}}:{{image_tag}}"; then
         echo "ERROR: Image '{{image_name}}:{{image_tag}}' not found in podman." >&2
@@ -1193,7 +1188,6 @@ lint:
     #!/usr/bin/env bash
     set -euo pipefail
 
-
     echo "==> Linting {{image_name}}:{{image_tag}} with bootc container lint..."
     $SUDO_CMD podman run --rm --privileged --pull=never \
         "{{image_name}}:{{image_tag}}" \
@@ -1217,7 +1211,6 @@ lint:
 swap-audit:
     #!/usr/bin/env bash
     set -euo pipefail
-
 
     echo "==> Auditing swap/zram configuration in {{image_name}}:{{image_tag}}..."
     $SUDO_CMD podman run --rm --pull=never \

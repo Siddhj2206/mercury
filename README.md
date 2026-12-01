@@ -53,7 +53,8 @@ to a dated tag: the composefs backend has no automatic rollback yet.
 
 CI signs the kernel, its modules, systemd-boot and fwupd's EFI loader with
 Mercury's Secure Boot key, and boots through Fedora's shim. Enrolling the
-key is opt-in on the installed system (`mercury-secure-boot`).
+key is opt-in on the installed system:
+`sudo /usr/libexec/mercury-secure-boot enroll`.
 
 ## Verify
 

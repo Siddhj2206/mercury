@@ -67,7 +67,7 @@ int main(int argc, char *argv[]) {
         int r = lsetxattr(fullpath, "user.component",
                           component, strlen(component), 0);
         if (r < 0) {
-            /* ENOENT: file absent in this image variant — expected, skip.
+            /* ENOENT: file absent from this image — expected, skip.
              * EPERM/ENOTSUP/EOPNOTSUPP: symlinks and some special files do
              * not support user.* xattrs on Linux — expected, skip. */
             if (errno == ENOENT   ||

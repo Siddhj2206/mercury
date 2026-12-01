@@ -2,7 +2,7 @@
 # /usr/bin/nethogs ships without capabilities. Enabling this unit bind-mounts
 # a copy that holds cap_net_raw over it; the copy lives in a root-only
 # directory, so this mount is the only way unprivileged users can run it.
-# Toggle with: ujust toggle-network-monitoring
+# Turn on with: systemctl enable --now usr-bin-nethogs.mount
 [Unit]
 Description=Capability-enabled nethogs for per-process network statistics
 Documentation=man:nethogs(8)
