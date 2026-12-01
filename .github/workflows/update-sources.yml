@@ -1,0 +1,127 @@
+name: Update Sources
+
+# Moves BuildStream source pins to their newest upstream versions, one pull
+# request per group in updates.toml (auto/update-<group>). Renovate covers
+# everything outside .bst files.
+#
+# The PRs are opened with a GitHub App token so that Validate and the full
+# build + boot test run on them (a GITHUB_TOKEN push or PR starts no
+# workflows). Groups with `automerge = true` are merged by
+# update-automerge.yml once those pass.
+#
+# OWNER SETUP: create a GitHub App with Contents, Pull requests and Issues
+# read/write on this repository, install it, then set the repository variable
+# UPDATES_APP_CLIENT_ID and the secret UPDATES_APP_PRIVATE_KEY. Without them
+# the PRs still open, but nothing runs on them or merges them.
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      group:
+        description: 'Group from updates.toml'
+        required: false
+        default: 'all'
+        type: choice
+        options: [all, routine, core, junctions]
+
+permissions: {}
+
+concurrency:
+  group: mercury-update-sources
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: update (${{ matrix.group }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    # The fallback when no App is configured: GITHUB_TOKEN pushes the branch
+    # and opens the PR.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [routine, core, junctions]
+    steps:
+      - name: Select group
+        id: gate
+        env:
+          INPUT_GROUP: ${{ inputs.group || 'all' }}
+          GROUP: ${{ matrix.group }}
+        run: |
+          if [ "$INPUT_GROUP" = all ] || [ "$INPUT_GROUP" = "$GROUP" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create App token
+        id: app
+        if: steps.gate.outputs.run == 'true' && vars.UPDATES_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.UPDATES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.UPDATES_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Warn about the missing App
+        if: steps.gate.outputs.run == 'true' && steps.app.outcome != 'success'
+        run: echo "::warning::No updates App configured; PRs will open without running their checks."
+
+      - name: Checkout repository
+        if: steps.gate.outputs.run == 'true'
+        # update_pr.py pushes the branch with these credentials; the job
+        # uploads no artifacts.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token || github.token }}
+
+      - name: Setup Just
+        if: steps.gate.outputs.run == 'true'
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just
+
+      - name: Pull BuildStream container image
+        if: steps.gate.outputs.run == 'true'
+        run: podman pull "$(just --evaluate bst2_image)"
+
+      # A failed update is restored and listed in the PR; the step still
+      # fails afterwards so the run shows red.
+      - name: Update sources
+        id: update
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP: ${{ matrix.group }}
+          # Space-separated owners to hold back, e.g. while an upstream
+          # regression is fixed.
+          SKIP: ${{ vars.UPDATES_SKIP }}
+        run: |
+          status=0
+          just update-sources --group "$GROUP" --skip "$SKIP" \
+            --report "$RUNNER_TEMP/report.json" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Open or refresh the pull request
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ ! -f "$RUNNER_TEMP/report.json" ]; then
+            echo "::error::The updater wrote no report"; exit 1
+          fi
+          python3 scripts/update_pr.py --report "$RUNNER_TEMP/report.json" --run-url "$RUN_URL"
+
+      - name: Fail on failed updates
+        if: steps.gate.outputs.run == 'true' && steps.update.outputs.status != '0'
+        run: |
+          echo "::error::Some updates failed; see the Update sources step. They are listed in the PR."
+          exit 1

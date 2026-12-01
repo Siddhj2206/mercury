@@ -1,365 +1,449 @@
 #!/usr/bin/env python3
-"""Update CI-managed source pins for x86_64, without committing or publishing."""
+"""Move source pins to their newest upstream versions, as updates.toml says.
+
+Edits element files in the working tree only: no commits, pushes or pull
+requests (scripts/update_pr.py does that in CI). Every update is checked
+before it is kept; a failed update restores the files it touched and the
+other updates go on.
+
+    just update-sources --list                 # owners per group, no network
+    just update-sources --group routine        # one group
+    just update-sources --element apps/gum.bst # one owner (and its followers)
+"""
 
 from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = "core-junctions"
-# Overridden into gnome-build-meta, so it must provide every plugin GBM's
-# project.conf loads: copy GBM's pin rather than tracking it independently.
-PLUGINS_COMMUNITY = "elements/plugins/buildstream-plugins-community.bst"
+GBM = "gnome-build-meta.bst"
+FDSDK = "freedesktop-sdk.bst"
+PLUGINS_COMMUNITY = "plugins/buildstream-plugins-community.bst"
+ALSA_UTILS = "hardware/alsa-utils.bst"
+# Files outside elements/ that the junctions hook rewrites.
+JUNCTION_FILES = ("patches/freedesktop-sdk", "patches/freedesktop-sdk.manifest.json")
+HOOKS = ("junctions",)
 
-# This is also CI's matrix. Keep review notes with the corresponding element.
-TRACKED = [
-    ("apps/brew.bst", "brew", ""),
-    ("boot/efibootmgr.bst", "efibootmgr", ""),
-    ("virt/distrobox.bst", "distrobox", ""),
-    ("system/xdg-terminal-exec.bst", "xdg-terminal-exec", ""),
-    ("overrides/bootc.bst", "bootc", "review: core system component"),
-    ("overrides/dnsmasq.bst", "dnsmasq", "review: core system component"),
-    ("auth/sudo-rs.bst", "sudo-rs", "review: core system component"),
-    ("system/uutils-coreutils.bst", "uutils-coreutils", "review: core system component"),
-    # Despite its name this is a docker source, not a release tarball.
-    ("apps/brew-tarball.bst", "brew-tarball", ""),
-    # Same git source and track pattern as kernel/linux-fdsdk.bst, so both move
-    # to the same stable tag on the same run.
-    ("virt/hyperv-daemons.bst", "Hyper-V daemons",
-     "review: tools/hv from the kernel/linux-fdsdk.bst tree"),
-    ("hardware/brlaser.bst", "brlaser", ""),
-    ("apps/fastfetch.bst", "fastfetch", ""),
-    ("apps/kanata.bst", "kanata", ""),
-    ("diagnostics/libtracefs.bst", "libtracefs", ""),
-    ("virt/libvirt.bst", "libvirt", "review: libvirt and its git submodule"),
-    ("hardware/lm-sensors.bst", "lm-sensors", ""),
-    # The track pattern keeps the LV2 build on the 1.1 series.
-    ("diagnostics/nethogs.bst", "nethogs", ""),
-    ("virt/nspawn.bst", "nspawn",
-     "review: CLI, D-Bus, and polkit changes across major versions"),
-    ("diagnostics/sysstat.bst", "sysstat", ""),
-    ("hardware/ddcutil.bst", "ddcutil",
-     "review: libddcutil display-detection changes have crashed GPU drivers"),
-    ("diagnostics/trace-cmd.bst", "trace-cmd", ""),
-    ("virt/virtiofsd.bst", "virtiofsd", ""),
-    ("apps/ydotool.bst", "ydotool", ""),
-    # Branch heads: every update is unreleased code.
-    ("hardware/usbmuxd.bst", "usbmuxd", "review: unreleased branch head"),
-    # IBus Rime stack: each library follows its own release tags.
-    ("input/glog.bst", "glog", ""),
-    ("input/ibus-rime.bst", "ibus-rime", ""),
-    ("input/leveldb.bst", "leveldb", ""),
-    ("input/librime.bst", "librime",
-     "review: the librime-lua plugin follows its unreleased branch head"),
-    ("input/marisa-trie.bst", "marisa-trie", ""),
-    ("input/opencc.bst", "OpenCC", ""),
-    ("input/yaml-cpp.bst", "yaml-cpp", ""),
-    ("diagnostics/tiptop.bst", "tiptop", "review: unreleased branch head"),
-    # anitya sources: release-monitoring.org names the newest stable release.
-    ("input/boost.bst", "boost", ""),
-    ("system/nfs-utils.bst", "nfs-utils", ""),
-    ("diagnostics/nicstat.bst", "nicstat", ""),
-    ("system/rpcbind.bst", "rpcbind", ""),
-    # Desktop: niri and the DMS stack. Cargo sources re-pin from the new
-    # Cargo.lock when tracked.
-    ("desktop/greetd.bst", "greetd", ""),
-    ("desktop/niri.bst", "niri",
-     "review: the oo7-portal patch still applies; smithay git crates re-pinned"),
-    ("desktop/xwayland-satellite.bst", "xwayland-satellite", ""),
-    ("desktop/matugen.bst", "matugen", ""),
-    ("desktop/cli11.bst", "CLI11", ""),
-    ("desktop/iniparser.bst", "iniparser", ""),
-    # Track pattern 0.3.*: niri's libdisplay-info crate does not accept 0.4 yet.
-    ("desktop/libdisplay-info-niri.bst", "libdisplay-info (niri)", ""),
-    ("desktop/quickshell.bst", "quickshell", "review: builds against private Qt APIs"),
-    ("desktop/dux-qt-base.bst", "dux-qt-base", "review: quickshell fork, private Qt APIs"),
-    # Private toolchain for Syncthing; any newer Go satisfies its go.mod.
-    ("plugins/buildstream-plugins.bst", "buildstream-plugins",
-     "review: plugin junction bump"),
-]
+SHA40 = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")
+SHA256 = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
+DESCRIBE = re.compile(r"^(?P<tag>.+)-(?P<count>[0-9]+)-g(?P<sha>[0-9a-f]{40})$")
+PATCHED = re.compile(r"^\s*- kind:\s*(patch|patch_queue)\s*$", re.MULTILINE)
 
 
-# The kernel ref is owned independently by testing and next. Respect each
-# checkout's track pattern; never widen a stable series or force next to stable.
-KERNELS = [
-    ("kernel/linux-fdsdk.bst", "Linux kernel",
-     "review: kernel patches and vendored FDSDK helpers"),
-]
+class UpdateError(Exception):
+    """An update that must not be kept; its files are restored."""
 
 
-# Elements whose pin must equal another component's, so they move with it
-# instead of on their own: the owner's updater rewrites them.
-DERIVED = {
-    # Lockstep with freedesktop-sdk's alsa-lib (matching libasound API).
-    "hardware/alsa-utils.bst": "core-junctions",
-    # Ghostty's minimum_zig_version; Zig breaks compatibility between minors.
-    "apps/zig.bst": "apps/ghostty.bst",
-    # Qt modules release together and must match qt6-base exactly.
-    **{f"desktop/qt6-{module}.bst": "desktop/qt6-base.bst"
-       for module in ("declarative", "multimedia", "shadertools", "svg", "wayland")},
-}
-
-
-# Elements with network sources that no updater moves, and why. The tests fail
-# on any element with a network source that is neither updated nor listed here,
-# so a new element cannot silently freeze at the version it was added with.
-# A reason is a decision someone must make before the pin can move, not a
-# missing updater.
-PINNED = {
-    "boot/fedora-shim.bst": "Secure Boot trust: a shim change alters what firmware will boot",
-}
-
+# ── policy ───────────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
 class Release:
     # GitHub repository for the release lookup and changelog links; empty for
     # a feed outside GitHub.
-    repo: str
-    # Matches the version inside a source URL (group "version"); every match
-    # in one URL must carry the same version and is replaced by `replacement`
+    repo: str = ""
+    # Matches the version inside a source URL (group "version"); every match in
+    # one URL must carry the same version and is replaced by `replacement`
     # (fields: tag, version, asset).
-    pattern: str
-    replacement: str
+    pattern: str = ""
+    replacement: str = ""
     query: str = ".tag_name"
     endpoint: str = "releases/latest"
     tag_pattern: str = r"v[0-9]+\.[0-9]+\.[0-9]+"
-    # Pins the release together with sources derived from it, in place of a
-    # URL rewrite; called with the version (tag without "v").
+    # Pins the release (and its followers) in place of a URL rewrite; called
+    # with the version (tag without "v").
     generator: str = ""
-    # Other elements moved in the same update: the generator rewrites them,
-    # or, without a generator, each gets the same URL rewrite as this one.
-    derived: tuple[str, ...] = ()
     # Releases outside GitHub: fetch this URL and take the newest version
-    # matching feed_pattern (group "version"). {shell} expands to the GNOME
-    # Shell major version that gnome-build-meta tracks.
+    # matching feed_pattern (group "version").
     feed: str = ""
     feed_pattern: str = ""
     # Stay on the pinned series: the first `series` numeric components of the
-    # version must match the pin (a driver branch, a distribution release).
+    # version must match the pin.
     series: int = 0
-    # How many source URLs carry the version; multi-asset releases rewrite
-    # them together.
+    # How many source URLs carry the version.
     urls: int = 1
     # Other element keys that repeat the version, such as a remote filename.
     keys: tuple[str, ...] = ()
-    # Asset names that embed more than the version (a build number or commit):
-    # the one release asset fully matching this regex fills {asset}.
+    # Asset names that embed more than the version: the one release asset
+    # fully matching this regex fills {asset}.
     asset: str = ""
     # Changelog link ({version}) for a feed outside GitHub.
     link: str = ""
+
+
+@dataclass(frozen=True)
+class Entry:
+    group: str = ""
+    follows: str = ""
+    pinned: str = ""
     note: str = ""
+    hook: str = ""
+    release: Release | None = None
 
 
-RELEASES = {
-    "apps/gum.bst": Release(
-        "charmbracelet/gum", r"download/(?P<version>v[0-9.]+)/gum_[0-9.]+_",
-        "download/{tag}/gum_{version}_"),
-    "apps/gtk4-layer-shell.bst": Release(
-        "wmww/gtk4-layer-shell", r"tags/(?P<version>v[0-9.]+)\.tar\.gz",
-        "tags/{tag}.tar.gz"),
-    # No versioned GitHub releases (only a rolling "tip"), so read tags. Each
-    # release changes the Zig dependency graph, which the generator re-pins.
-    "apps/ghostty.bst": Release(
-        "ghostty-org/ghostty", r"ghostty_releases:(?P<version>[0-9.]+)/", "",
-        endpoint="tags?per_page=100",
-        query='[.[].name | select(test("^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+$"))]'
-              ' | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last',
-        generator="files/scripts/generate_ghostty_sources.py", derived=("apps/zig.bst",)),
-    "hardware/ifuse.bst": Release(
-        "libimobiledevice/ifuse", r"download/(?P<version>[0-9.]+)/ifuse-[0-9.]+\.tar",
-        "download/{tag}/ifuse-{version}.tar", tag_pattern=r"[0-9]+\.[0-9]+\.[0-9]+"),
-    "diagnostics/powertop.bst": Release(
-        "fenrus75/powertop", r"tags/(?P<version>v[0-9.]+)\.tar\.gz", "tags/{tag}.tar.gz"),
-    "system/nx.bst": Release(
-        "Siddhj2206/nx", r"download/(?P<version>v[0-9.]+)/nx-v[0-9.]+-fc45-",
-        "download/{tag}/nx-{tag}-fc45-"),
-    "auth/pam-u2f.bst": Release(
-        "", r"pam_u2f-(?P<version>[0-9.]+)\.tar\.gz", "pam_u2f-{version}.tar.gz",
-        tag_pattern=r"[0-9]+\.[0-9]+\.[0-9]+",
-        feed="https://developers.yubico.com/pam-u2f/Releases/atom.xml",
-        feed_pattern=r"pam_u2f-(?P<version>[0-9.]+)\.tar\.gz",
-        link="https://github.com/Yubico/pam-u2f/releases/tag/pam_u2f-{version}"),
-    # The font archive and its fontconfig, license, and audit files.
-    "fonts/nerd-fonts-symbols.bst": Release(
-        "ryanoasis/nerd-fonts", r"(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)", "{tag}",
-        urls=4),
-    # The binary and its three shell completions.
-    "apps/tealdeer.bst": Release(
-        "tealdeer-rs/tealdeer", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/",
-        urls=4),
-    "virt/open-vm-tools.bst": Release(
-        "vmware/open-vm-tools",
-        r"download/(?P<version>stable-[0-9.]+)/open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz",
-        "download/{tag}/{asset}", tag_pattern=r"stable-[0-9]+\.[0-9]+\.[0-9]+",
-        asset=r"open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz", note="review: local GCC patch still applies"),
-    "desktop/cava.bst": Release(
-        "karlstav/cava", r"download/(?P<version>[0-9.]+)/cava-[0-9.]+\.tar",
-        "download/{tag}/cava-{version}.tar", tag_pattern=r"[0-9]+\.[0-9]+\.[0-9]+"),
-    # DMS: the QML source and the prebuilt Go CLI with its completions. The
-    # greeter and the helper binaries come from sibling repos that release
-    # alongside it.
-    "desktop/dms.bst": Release(
-        "duxlabs-dev/dux-shell", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/",
-        urls=5, note="review: QML changes against quickshell and dux-qt-base"),
-    "desktop/dms-greeter.bst": Release(
-        "duxlabs-dev/dux-greeter", r"(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)", "{tag}",
-        urls=3),
-    "desktop/dgop.bst": Release(
-        "duxlabs-dev/dux-gop", r"download/(?P<version>v[0-9.]+)/", "download/{tag}/"),
-    "desktop/dsearch.bst": Release(
-        "duxlabs-dev/dux-search", r"(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)", "{tag}",
-        urls=2),
-    # Qt patch releases within the pinned minor series; the other Qt modules
-    # take the same version in the same update.
-    "desktop/qt6-base.bst": Release(
-        "", r"(?<=[/-])(?P<version>6\.[0-9]+\.[0-9]+)(?=[/.])", "{version}",
-        tag_pattern=r"6\.[0-9]+\.[0-9]+", series=2,
-        feed="https://download.qt.io/official_releases/qt/6.10/",
-        feed_pattern=r'href="(?P<version>6\.10\.[0-9]+)/"',
-        link="https://www.qt.io/blog/tag/releases",
-        derived=tuple(f"desktop/qt6-{m}.bst" for m in
-                      ("declarative", "multimedia", "shadertools", "svg", "wayland")),
-        note="review: quickshell and dux-qt-base rebuild against the new Qt"),
-}
+@dataclass(frozen=True)
+class Group:
+    automerge: bool
+    title: str
 
 
-def matrix() -> dict:
-    return {"include": [dict(element=element, title=f"chore(deps): update {title}", note=note)
-                        for element, title, note in TRACKED + KERNELS]}
+@dataclass(frozen=True)
+class Policy:
+    groups: dict[str, Group]
+    elements: dict[str, Entry]
 
+    def owners(self, group: str) -> list[str]:
+        return [e for e, entry in self.elements.items() if entry.group == group]
+
+    def followers(self, owner: str) -> list[str]:
+        return [e for e, entry in self.elements.items() if entry.follows == owner]
+
+    def files(self, owner: str) -> list[str]:
+        """Repository paths an update of `owner` may rewrite."""
+        paths = [f"elements/{e}" for e in (owner, *self.followers(owner))]
+        if self.elements[owner].hook == "junctions":
+            paths += JUNCTION_FILES
+        return paths
+
+
+def load_policy(path: Path | None = None) -> Policy:
+    data = tomllib.loads((path or ROOT / "updates.toml").read_text())
+    groups = {name: Group(automerge=bool(g.get("automerge", False)), title=g.get("title", name))
+              for name, g in data.pop("groups").items()}
+    elements = {}
+    for element, raw in data.items():
+        raw = dict(raw)
+        release = raw.pop("release", None)
+        if release is not None:
+            release = Release(**{k: tuple(v) if isinstance(v, list) else v
+                                 for k, v in release.items()})
+        elements[element] = Entry(release=release, **raw)
+    policy = Policy(groups, elements)
+    validate_policy(policy)
+    return policy
+
+
+def validate_policy(policy: Policy) -> None:
+    for element, entry in policy.elements.items():
+        kinds = [k for k in ("group", "follows", "pinned") if getattr(entry, k)]
+        if len(kinds) != 1:
+            raise ValueError(f"{element}: needs exactly one of group, follows, pinned (has {kinds})")
+        if entry.group and entry.group not in policy.groups:
+            raise ValueError(f"{element}: unknown group {entry.group!r}")
+        if entry.follows:
+            owner = policy.elements.get(entry.follows)
+            if owner is None or not owner.group:
+                raise ValueError(f"{element}: follows {entry.follows!r}, which is not updated")
+            if not (owner.release or owner.hook):
+                raise ValueError(f"{element}: {entry.follows} is plain-tracked and cannot move followers")
+        if (entry.release or entry.hook) and not entry.group:
+            raise ValueError(f"{element}: release and hook need a group")
+        if entry.release and entry.hook:
+            raise ValueError(f"{element}: release and hook are exclusive")
+        if entry.hook and entry.hook not in HOOKS:
+            raise ValueError(f"{element}: unknown hook {entry.hook!r}")
+        if entry.release and not entry.release.generator and not (
+                entry.release.pattern and entry.release.replacement):
+            raise ValueError(f"{element}: a release needs pattern and replacement, or a generator")
+
+
+# ── commands ─────────────────────────────────────────────────────────────────
 
 def run(*args: str, capture: bool = False) -> str:
-    result = subprocess.run(args, cwd=ROOT, check=True, text=True,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else None)
+    result = subprocess.run(args, cwd=ROOT, check=True, text=True, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE if capture else None)
     return result.stdout.strip() if capture else ""
 
 
-def track(element: str) -> None:
-    run("just", "bst", "--no-interactive", "-o", "arch", "x86_64",
-        "source", "track", element)
+class TrackError(subprocess.CalledProcessError):
+    """`bst source track` failed; `failed` names the elements it reported."""
+    failed: set[str] = set()
 
 
-PATCHED = re.compile(r"^\s*- kind:\s*(patch|patch_queue)\s*$", re.MULTILINE)
+TRACK_FAILURE = re.compile(r"\[\s*track:(?P<element>\S+\.bst)\s*\]\s+FAILURE")
+
+
+def bst(*args: str) -> None:
+    run("just", "bst", "--no-interactive", "-o", "arch", "x86_64", *args)
+
+
+def track(*elements: str) -> None:
+    """Track elements in one BuildStream session. Each element's new ref is
+    saved as its own job finishes, so with `--on-error continue` one failure
+    leaves the others tracked; the call then raises TrackError naming the
+    elements BuildStream reported as failed."""
+    if not elements:
+        return
+    args = ["just", "bst", "--no-interactive", "-o", "arch", "x86_64",
+            "--on-error", "continue", "source", "track", *elements]
+    failed = set()
+    with subprocess.Popen(args, cwd=ROOT, text=True, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            if m := TRACK_FAILURE.search(re.sub(r"\x1b\[[0-9;]*m", "", line)):
+                failed.add(m["element"])
+    if proc.returncode:
+        error = TrackError(proc.returncode, args)
+        error.failed = failed & set(elements)
+        raise error
 
 
 def check_patches(element: str) -> None:
-    """Stage a patched element's sources so a local patch that stopped applying
-    fails here, inside the rollback boundary, rather than in the bundle build."""
+    """Stage a patched element's sources: tracking does not apply patch
+    sources, so a local patch that stopped applying only shows here."""
     if not PATCHED.search((ROOT / "elements" / element).read_text()):
         return
-    # Relative to the checkout so `just bst`'s container sees the same path.
     scratch = Path(".source-check") / Path(element).stem
     print(f"Checking local patches still apply: {element}", flush=True)
     try:
-        run("just", "bst", "--no-interactive", "-o", "arch", "x86_64",
-            "source", "checkout", "--deps", "none", "--directory", str(scratch), element)
+        bst("source", "checkout", "--deps", "none", "--directory", str(scratch), element)
     finally:
         shutil.rmtree(ROOT / ".source-check", ignore_errors=True)
 
 
+# ── snapshots ────────────────────────────────────────────────────────────────
+
+def snapshot(paths: list[str]) -> dict[str, bytes | dict | None]:
+    """Contents of each path (a directory as a {relative path: bytes} map)."""
+    saved: dict[str, bytes | dict | None] = {}
+    for rel in paths:
+        path = ROOT / rel
+        if path.is_dir():
+            saved[rel] = {str(p.relative_to(path)): p.read_bytes()
+                          for p in sorted(path.rglob("*")) if p.is_file()}
+        elif path.exists():
+            saved[rel] = path.read_bytes()
+        else:
+            saved[rel] = None
+    return saved
+
+
+def restore(saved: dict[str, bytes | dict | None]) -> None:
+    for rel, content in saved.items():
+        path = ROOT / rel
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
+        if isinstance(content, dict):
+            for sub, data in content.items():
+                (path / sub).parent.mkdir(parents=True, exist_ok=True)
+                (path / sub).write_bytes(data)
+        elif content is not None:
+            path.write_bytes(content)
+
+
+def changed(saved: dict[str, bytes | dict | None]) -> list[str]:
+    now = snapshot(list(saved))
+    return [rel for rel in saved if now[rel] != saved[rel]]
+
+
 @contextmanager
-def rollback_on_failure(paths: list[Path]):
-    """Restore pre-invocation contents (including local edits), not Git HEAD."""
-    with tempfile.TemporaryDirectory(prefix="mercury-source-update-") as tmp:
-        backups = []
-        for index, path in enumerate(paths):
-            backup = Path(tmp) / str(index)
-            if path.is_dir():
-                shutil.copytree(path, backup)
-            elif path.exists():
-                shutil.copy2(path, backup)
-            backups.append((path, backup))
-        try:
-            yield
-        except BaseException:
-            for path, backup in backups:
-                if path.is_dir():
-                    shutil.rmtree(path)
-                elif path.exists():
-                    path.unlink()
-                if backup.is_dir():
-                    shutil.copytree(backup, path)
-                elif backup.exists():
-                    shutil.copy2(backup, path)
-            raise
+def restored_on_failure(saved: dict[str, bytes | dict | None]):
+    try:
+        yield
+    except BaseException:
+        restore(saved)
+        raise
+
+
+# ── pin checks ───────────────────────────────────────────────────────────────
+
+# Source kinds whose pins move with the element that owns them (cargo crates
+# re-pinned from Cargo.lock) or that hold no network pin.
+NESTED_KINDS = {"cargo2", "registry", "go_module", "gen_cargo_lock", "local", "patch",
+                "patch_queue"}
+
+
+# Kinds whose URL names one immutable file: new content under the same URL
+# (and anitya version) is a re-roll or tampering, never an update. A docker
+# URL with `track:` names a moving tag, so its digest legitimately changes.
+IMMUTABLE_KINDS = {"tar", "remote", "zip", "anitya"}
+
+
+@dataclass(frozen=True)
+class Pin:
+    kind: str
+    url: str
+    key: str      # ref, sha256sum or version
+    value: str
+    version: str  # an anitya source's version, which its checksum belongs to
+
+
+def pins(text: str) -> list[Pin]:
+    """Every network pin of an element, in file order. Arch conditionals give
+    one source several url/ref pairs; each pair is its own pin."""
+    out = []
+    kind = url = version = ""
+    for line in text.splitlines():
+        if m := re.match(r"^\s*-\s+kind:\s*(\S+)", line):
+            kind, url, version = m[1], "", ""
+            continue
+        if kind in NESTED_KINDS:
+            continue
+        if m := re.match(r"^\s*-?\s*url:\s+['\"]?([^'\"\s]+)", line):
+            url = m[1]
+        elif url and (m := re.match(r"^\s*(ref|sha256sum|version):\s+['\"]?([^'\"\s]+)['\"]?\s*(#.*)?$",
+                                    line)):
+            if m[1] == "version":
+                version = m[2]
+            out.append(Pin(kind, url, m[1], m[2], version))
+    return out
+
+
+def check_pins(element: str, old: str, new: str) -> None:
+    """Refuse changes that look like upstream rewriting history rather than
+    releasing: a URL (or anitya version) whose content changed, a tag that now
+    names another commit, or an older tag picked for the same commit."""
+    old_pins, new_pins = pins(old), pins(new)
+    sums = {(p.url, p.version): p.value for p in old_pins
+            if p.kind in IMMUTABLE_KINDS and SHA256.fullmatch(p.value)}
+    for p in new_pins:
+        before = sums.get((p.url, p.version))
+        if p.kind in IMMUTABLE_KINDS and SHA256.fullmatch(p.value) and before and before != p.value:
+            what = f"{p.url} {p.version}".strip()
+            raise UpdateError(f"{element}: {what} now serves different content (checksum "
+                              f"changed, URL and version did not); verify the re-roll by hand")
+    described = [m for p in old_pins if p.key == "ref" and (m := DESCRIBE.match(p.value))]
+    old_refs = {m["sha"]: m["tag"] for m in described}
+    old_tags = {m["tag"]: m["sha"] for m in described if m["count"] == "0"}
+    for p in new_pins:
+        m = DESCRIBE.match(p.value) if p.key == "ref" else None
+        if not m:
+            continue
+        if m["count"] == "0" and old_tags.get(m["tag"], m["sha"]) != m["sha"]:
+            raise UpdateError(f"{element}: tag {m['tag']} moved from {old_tags[m['tag']][:12]} "
+                              f"to {m['sha'][:12]}; verify the re-tag by hand")
+        before = old_refs.get(m["sha"])
+        if before and before != m["tag"] and version_key(m["tag"]) < version_key(before):
+            raise UpdateError(f"{element}: commit {m['sha'][:12]} went from {before} to the older "
+                              f"tag {m['tag']}; hand-edit the ref")
+
+
+def substantive(old: str, new: str) -> bool:
+    """False when tracking only reformatted refs: the same commits, checksums,
+    versions and URLs are pinned."""
+    def ids(text: str) -> list[str]:
+        return sorted(SHA40.findall(text) + SHA256.findall(text)
+                      + re.findall(r"^\s*version:\s+['\"]?([^'\"\s]+)", text, re.MULTILINE)
+                      + re.findall(r"^\s*-?\s*url:\s+['\"]?([^'\"\s]+)", text, re.MULTILINE))
+    return ids(old) != ids(new)
 
 
 def version_key(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"[0-9]+", version))
 
 
+def describe(value: str) -> str:
+    """Readable version for a pinned value."""
+    if m := DESCRIBE.match(value):
+        return m["tag"] if m["count"] == "0" else f"{m['tag']}+{m['count']} ({m['sha'][:12]})"
+    if SHA40.fullmatch(value):
+        return value[:12]
+    if SHA256.fullmatch(value):
+        return f"sha256:{value[:12]}"
+    return value
+
+
+def git_ref(value: str) -> str:
+    """What GitHub can compare: the tag of an exact tag, else the commit."""
+    if m := DESCRIBE.match(value):
+        return m["tag"] if m["count"] == "0" else m["sha"]
+    return value
+
+
+def url_version(old_url: str, new_url: str) -> tuple[str, str]:
+    """The version in the first differing path component of two URLs."""
+    version = re.compile(r"[0-9]+(?:\.[0-9]+)+")
+    for a, b in zip(old_url.split("/"), new_url.split("/")):
+        if a != b:
+            va, vb = version.search(a), version.search(b)
+            return (va[0], vb[0]) if va and vb else (a, b)
+    return old_url, new_url
+
+
+def change_summary(old: str, new: str) -> tuple[str, str, str]:
+    """(old, new, links) for the first pin that changed, for the PR table."""
+    for a, b in zip(pins(old), pins(new)):
+        if a == b:
+            continue
+        if a.url != b.url and b.kind != "anitya":
+            old_v, new_v = url_version(a.url, b.url)
+            return old_v, new_v, ""
+        link = ""
+        repo = re.match(r"github:([^/\s]+/[^/\s]+?)(?:\.git)?$", b.url)
+        if repo and b.key == "ref" and DESCRIBE.match(b.value):
+            old_ref, new_ref = git_ref(a.value), git_ref(b.value)
+            link = f"[compare](https://github.com/{repo[1]}/compare/{old_ref}...{new_ref})"
+            if DESCRIBE.match(b.value)["count"] == "0":
+                link = f"[release](https://github.com/{repo[1]}/releases/tag/{new_ref}) · {link}"
+        return describe(a.value), describe(b.value), link
+    return "", "", ""
+
+
+# ── releases ─────────────────────────────────────────────────────────────────
+
 def pinned_version(text: str, release: Release) -> str:
     for url in re.findall(r"^\s*url:\s+(\S+)", text, re.MULTILINE):
         if match := re.search(release.pattern, url):
             return match["version"]
-    raise ValueError(f"No source URL matches {release.pattern!r}")
+    raise UpdateError(f"No source URL matches {release.pattern!r}")
 
 
-def rewrite_release(text: str, release: Release, tag: str, asset: str = "") -> tuple[str, str]:
+def rewrite_release(text: str, release: Release, tag: str, asset: str = "",
+                    expect: int | None = None) -> str:
     if not re.fullmatch(release.tag_pattern, tag):
-        raise ValueError(f"Unexpected release tag for {release.repo or release.feed}: {tag!r}")
+        raise UpdateError(f"Unexpected release tag: {tag!r}")
     if release.asset and not re.fullmatch(release.asset, asset):
-        raise ValueError(f"Unexpected release asset for {release.repo}: {asset!r}")
-    versions = []
+        raise UpdateError(f"Unexpected release asset: {asset!r}")
     count = 0
-    version = tag.removeprefix("v")
-    replacement = release.replacement.format(tag=tag, version=version, asset=asset)
+    replacement = release.replacement.format(tag=tag, version=tag.removeprefix("v"), asset=asset)
 
     def replace_value(match):
         nonlocal count
-        key, value = match.group(2), match.group(3)
-        found = {m.group("version") for m in re.finditer(release.pattern, value)}
+        key, value = match[2], match[3]
+        found = {m["version"] for m in re.finditer(release.pattern, value)}
         if len(found) != 1:
-            raise ValueError(f"Expected one release version in {key}: {value}")
+            raise UpdateError(f"Expected one release version in {key}: {value}")
         if key == "url":
-            versions.extend(found)
             count += 1
-        return match.group(1) + re.sub(release.pattern, lambda _: replacement, value)
+        return match[1] + re.sub(release.pattern, lambda _: replacement, value)
 
-    # Change source URLs (and keys that repeat the version) only, never
-    # comments, refs, or install commands.
+    # Source URLs (and keys that repeat the version) only: never comments,
+    # refs, or install commands.
     keys = "|".join(re.escape(key) for key in ("url", *release.keys))
     updated = re.sub(rf"^(\s*({keys}):\s+'?)([^'\s]+)", replace_value, text, flags=re.MULTILINE)
-    if count != release.urls:
-        raise ValueError(f"Expected {release.urls} source URL(s) for "
-                         f"{release.repo or release.feed}, found {count}")
-    return updated, ", ".join(dict.fromkeys(versions))
+    expect = release.urls if expect is None else expect
+    if count != expect:
+        raise UpdateError(f"Expected {expect} source URL(s), found {count}")
+    return updated
 
 
-def gnome_shell_version() -> str:
-    text = (ROOT / "elements/gnome-build-meta.bst").read_text()
-    match = re.search(r"^\s*track:\s*gnome-([0-9]+)\s*$", text, re.MULTILINE)
-    if not match:
-        raise ValueError("Cannot read the GNOME version gnome-build-meta.bst tracks")
-    return match[1]
-
-
-def latest_release(element: str, release: Release, current: str) -> tuple[str, str]:
-    """Return the newest release tag (and asset name, when the release names one)."""
+def latest_release(release: Release, current: str) -> tuple[str, str]:
+    """The newest release tag, and the asset name when the release names one."""
     if release.feed:
-        feed = release.feed.format(shell=gnome_shell_version()) if "{shell}" in release.feed else release.feed
-        body = run("curl", "-fsSL", feed, capture=True)
-        candidates = {m["version"] for m in re.finditer(release.feed_pattern, body)}
-        candidates = [v for v in candidates if re.fullmatch(release.tag_pattern, v)
+        body = run("curl", "-fsSL", release.feed, capture=True)
+        candidates = [v for v in {m["version"] for m in re.finditer(release.feed_pattern, body)}
+                      if re.fullmatch(release.tag_pattern, v)
                       and version_key(v)[:release.series] == version_key(current)[:release.series]]
         if not candidates:
-            raise ValueError(f"No release matching {release.tag_pattern!r} in {feed}")
+            raise UpdateError(f"No release matching {release.tag_pattern!r} in {release.feed}")
         return max(candidates, key=version_key), ""
     if release.asset:
         lines = run("gh", "api", f"repos/{release.repo}/{release.endpoint}",
                     "--jq", "[.tag_name] + [.assets[].name] | .[]", capture=True).splitlines()
         assets = [name for name in lines[1:] if re.fullmatch(release.asset, name)]
         if not lines or len(assets) != 1:
-            raise ValueError(f"Expected one asset matching {release.asset!r} in {release.repo}")
+            raise UpdateError(f"Expected one asset matching {release.asset!r} in {release.repo}")
         return lines[0], assets[0]
     return run("gh", "api", f"repos/{release.repo}/{release.endpoint}",
                "--jq", release.query, capture=True), ""
@@ -368,237 +452,276 @@ def latest_release(element: str, release: Release, current: str) -> tuple[str, s
 def release_links(release: Release, old: str, tag: str) -> str:
     if not release.repo:
         return f"[release]({release.link.format(version=tag.removeprefix('v'))})" if release.link else ""
-    if re.fullmatch(r"[0-9a-f]{40}", tag):
-        return f"[compare](https://github.com/{release.repo}/compare/{old}...{tag})"
-    links = f"[release](https://github.com/{release.repo}/releases/tag/{tag})"
-    if ", " not in old:
-        old_tag = ("v" if tag.startswith("v") else "") + old.removeprefix("v")
-        links += f" · [compare](https://github.com/{release.repo}/compare/{old_tag}...{tag})"
-    return links
+    out = f"[release](https://github.com/{release.repo}/releases/tag/{tag})"
+    old_tag = ("v" if tag.startswith("v") else "") + old.removeprefix("v")
+    return out + f" · [compare](https://github.com/{release.repo}/compare/{old_tag}...{tag})"
 
 
-def update_release(element: str, out: Path | None) -> None:
-    release = RELEASES[element]
-    path = ROOT / "elements" / element
+def update_release(policy: Policy, owner: str) -> tuple[str, str, str] | None:
+    """Advance a release URL; return (old, new, links) or None when current."""
+    release = policy.elements[owner].release
+    path = ROOT / "elements" / owner
     original = path.read_text()
     current = (re.search(release.pattern, original)["version"] if release.generator
                else pinned_version(original, release))
-    tag, asset = latest_release(element, release, current)
+    tag, asset = latest_release(release, current)
     if not re.fullmatch(release.tag_pattern, tag):
-        raise ValueError(f"Unexpected release tag for {release.repo or release.feed}: {tag!r}")
-    # A feed can list an older build than the pin (a withdrawn release, an
-    # extension dropping support); never move backwards.
-    if (not re.fullmatch(r"[0-9a-f]{40}", tag)
-            and version_key(tag) < version_key(current)):
-        print(f"{element}: pinned {current} is newer than upstream's {tag}; keeping it")
-        return
-    derived = {extra: (ROOT / "elements" / extra).read_text() for extra in release.derived}
+        raise UpdateError(f"Unexpected release tag for {release.repo or release.feed}: {tag!r}")
+    if version_key(tag) <= version_key(current):
+        # A feed can list an older build than the pin; never move backwards.
+        return None
+    new = tag if current.startswith("v") else tag.removeprefix("v")
     if release.generator:
-        old = current
-        if old == tag.removeprefix("v"):
-            print(f"{element}: already up to date")
-            return
         run(sys.executable, release.generator, tag.removeprefix("v"))
     else:
-        updated, old = rewrite_release(original, release, tag, asset)
-        if updated == original:
-            print(f"{element}: already up to date")
-            return
-        path.write_text(updated)
-        for extra, text in derived.items():
-            (ROOT / "elements" / extra).write_text(rewrite_release(text, release, tag, asset)[0])
-        for changed in (element, *derived):
-            track(changed)
-            check_patches(changed)
-    if out is not None:
-        slug = Path(element).stem
-        # Report versions in the element's own style (with or without "v").
-        new = tag if old.startswith("v") else tag.removeprefix("v")
-        files = [f"elements/{element}"] + [f"elements/{extra}" for extra, text in derived.items()
-                                           if (ROOT / "elements" / extra).read_text() != text]
-        run(sys.executable, ".github/scripts/track_bundle.py", "record",
-            "--out", str(out), "--slug", slug,
-            "--title", f"chore(deps): update {slug} {old} -> {new}",
-            "--change", f"`{old}` → `{new}`", "--links", release_links(release, old, tag),
-            "--note", release.note, *files)
+        path.write_text(rewrite_release(original, release, tag, asset))
+        for follower in policy.followers(owner):
+            fpath = ROOT / "elements" / follower
+            fpath.write_text(rewrite_release(fpath.read_text(), release, tag, asset, expect=1))
+        moved = [owner, *policy.followers(owner)]
+        try:
+            track(*moved)
+        except subprocess.CalledProcessError as exc:
+            raise UpdateError(f"bst source track exited {exc.returncode}; see the log") from exc
+    return current, new, release_links(release, current, tag)
 
 
-def gbm_file(sha: str, path: str) -> str:
+# ── junctions ────────────────────────────────────────────────────────────────
+
+def gitlab_file(project: str, sha: str, path: str) -> str:
     quoted = path.replace("/", "%2F")
-    url = ("https://gitlab.gnome.org/api/v4/projects/GNOME%2Fgnome-build-meta/"
-           f"repository/files/{quoted}/raw?ref={sha}")
+    url = f"{project}/repository/files/{quoted}/raw?ref={sha}"
     return run("curl", "-fsSL", url, capture=True)
+
+
+GBM_API = "https://gitlab.gnome.org/api/v4/projects/GNOME%2Fgnome-build-meta"
+FDSDK_API = "https://gitlab.com/api/v4/projects/freedesktop-sdk%2Ffreedesktop-sdk"
+ALSA_FEED = Release(
+    pattern=r"alsa-utils-(?P<version>[0-9.]+)\.tar", replacement="alsa-utils-{version}.tar",
+    tag_pattern=r"[0-9]+(?:\.[0-9]+){2,3}", feed="https://www.alsa-project.org/files/pub/utils/",
+    feed_pattern=r"alsa-utils-(?P<version>[0-9]+(?:\.[0-9]+){2,3})\.tar\.bz2")
 
 
 def sync_plugins_community(upstream: str) -> None:
     source = re.search(r"^- kind: tar\n  url: (pypi:[A-Za-z0-9/._-]+\.tar\.gz)\n"
                        r"  ref: ([0-9a-f]{64})$", upstream, re.MULTILINE)
     if not source:
-        raise ValueError("Could not read buildstream-plugins-community pin from GNOME Build Meta")
-    path = ROOT / PLUGINS_COMMUNITY
+        raise UpdateError("Could not read buildstream-plugins-community pin from GNOME Build Meta")
+    path = ROOT / "elements" / PLUGINS_COMMUNITY
     text, count = re.subn(r"^(  url: )pypi:\S+\n(  ref: )\S+$",
                           lambda m: f"{m[1]}{source[1]}\n{m[2]}{source[2]}",
                           path.read_text(), count=1, flags=re.MULTILINE)
     if count != 1:
-        raise ValueError("Missing local buildstream-plugins-community tar source")
+        raise UpdateError("Missing local buildstream-plugins-community tar source")
     path.write_text(text)
-
-
-def fdsdk_file(ref: str, path: str) -> str:
-    sha = re.search(r"-g([0-9a-f]{40})$", ref)
-    if not sha:
-        raise ValueError(f"Cannot read a commit from the freedesktop-sdk ref {ref!r}")
-    quoted = path.replace("/", "%2F")
-    url = ("https://gitlab.com/api/v4/projects/freedesktop-sdk%2Ffreedesktop-sdk/"
-           f"repository/files/{quoted}/raw?ref={sha[1]}")
-    return run("curl", "-fsSL", url, capture=True)
 
 
 def sync_alsa_utils(upstream: str) -> None:
     """Build the alsa-utils release matching freedesktop-sdk's alsa-lib."""
     lib = re.search(r"^  ref: v([0-9]+(?:\.[0-9]+){2,3})-[0-9]+-g[0-9a-f]{40}$", upstream, re.MULTILINE)
     if not lib:
-        raise ValueError("Could not read the alsa-lib release from freedesktop-sdk")
-    release = ALSA_UTILS
+        raise UpdateError("Could not read the alsa-lib release from freedesktop-sdk")
+    body = run("curl", "-fsSL", ALSA_FEED.feed, capture=True)
     # alsa-lib hotfixes (1.2.16.1) pair with the alsa-utils release of their series.
-    candidates = [v for v in {m["version"] for m in re.finditer(
-                      release.feed_pattern, run("curl", "-fsSL", release.feed, capture=True))}
+    candidates = [v for v in {m["version"] for m in re.finditer(ALSA_FEED.feed_pattern, body)}
                   if version_key(v)[:3] == version_key(lib[1])[:3]
                   and version_key(v) <= version_key(lib[1])]
     if not candidates:
-        raise ValueError(f"No alsa-utils release for alsa-lib {lib[1]}")
-    path = ROOT / "elements/hardware/alsa-utils.bst"
+        raise UpdateError(f"No alsa-utils release for alsa-lib {lib[1]}")
+    path = ROOT / "elements" / ALSA_UTILS
     original = path.read_text()
-    updated, _ = rewrite_release(original, release, max(candidates, key=version_key))
+    updated = rewrite_release(original, ALSA_FEED, max(candidates, key=version_key))
     if updated != original:
         path.write_text(updated)
-        track("hardware/alsa-utils.bst")
+        track(ALSA_UTILS)
 
 
-ALSA_UTILS = Release(
-    "", r"alsa-utils-(?P<version>[0-9.]+)\.tar", "alsa-utils-{version}.tar",
-    tag_pattern=r"[0-9]+(?:\.[0-9]+){2,3}", feed="https://www.alsa-project.org/files/pub/utils/",
-    feed_pattern=r"alsa-utils-(?P<version>[0-9]+(?:\.[0-9]+){2,3})\.tar\.bz2")
-CORE_DERIVED = [f"elements/{element}" for element, owner in DERIVED.items() if owner == CORE]
-
-
-def update_core() -> None:
-    track("gnome-build-meta.bst")
-    gbm = (ROOT / "elements/gnome-build-meta.bst").read_text()
+def update_junctions() -> None:
+    """Track gnome-build-meta, then derive the SDK, plugin and alsa-utils pins
+    from the commit it lands on. Never track the SDK independently."""
+    track(GBM)
+    gbm = (ROOT / "elements" / GBM).read_text()
     ref = re.search(r"^\s*ref: (\S+)", gbm, re.MULTILINE)
-    sha = re.search(r"-g([0-9a-f]{40})$", ref[1]) if ref else None
+    sha = DESCRIBE.match(ref[1]) if ref else None
     if not sha:
-        raise ValueError("Could not extract GNOME Build Meta commit SHA")
-    upstream = gbm_file(sha[1], "elements/freedesktop-sdk.bst")
+        raise UpdateError("Could not extract the GNOME Build Meta commit")
+    upstream = gitlab_file(GBM_API, sha["sha"], f"elements/{FDSDK}")
     # Read the ref from the git source, not another source or config block.
     source = re.search(r"^  url: gitlab:freedesktop-sdk/[^\n]+\n"
                        r"(?:(?!^\S)[^\n]*\n)*?^  ref: (\S+)", upstream, re.MULTILINE)
     if not source or not re.fullmatch(r"[A-Za-z0-9._-]+", source[1]):
-        raise ValueError("Could not read freedesktop-sdk pin from GNOME Build Meta")
-    path = ROOT / "elements/freedesktop-sdk.bst"
+        raise UpdateError("Could not read the freedesktop-sdk pin from GNOME Build Meta")
+    path = ROOT / "elements" / FDSDK
     text, count = re.subn(r"^(\s*)ref:.*$", lambda m: f"{m[1]}ref: {source[1]}",
                           path.read_text(), count=1, flags=re.MULTILINE)
     if count != 1:
-        raise ValueError("Missing local freedesktop-sdk ref")
-    if path.read_text() != text:
-        print("REVIEW: FDSDK changed. Compare kernel/linux-fdsdk.bst, patches/linux, "
-              "files/linux/config-utils.sh and files/linux/fdsdk-config.sh with the new SDK; "
-              "preserve Mercury's local kernel configuration.")
+        raise UpdateError("Missing local freedesktop-sdk ref")
     path.write_text(text)
-    sync_plugins_community(gbm_file(sha[1], "elements/plugins/buildstream-plugins-community.bst"))
-    sync_alsa_utils(fdsdk_file(source[1], "elements/components/alsa-lib.bst"))
+    fdsdk_sha = DESCRIBE.match(source[1])
+    if not fdsdk_sha:
+        raise UpdateError(f"Cannot read a commit from the freedesktop-sdk ref {source[1]!r}")
+    sync_plugins_community(gitlab_file(GBM_API, sha["sha"], f"elements/{PLUGINS_COMMUNITY}"))
+    sync_alsa_utils(gitlab_file(FDSDK_API, fdsdk_sha["sha"], "elements/components/alsa-lib.bst"))
     run("just", "patch-sync")
     run("just", "patch-drift-check")
 
 
-def update(element: str, out: Path | None) -> None:
-    paths = [ROOT / "elements" / element]
-    if element == CORE:
-        paths = [ROOT / p for p in ("elements/gnome-build-meta.bst",
-                 "elements/freedesktop-sdk.bst", PLUGINS_COMMUNITY, "patches/freedesktop-sdk",
-                 "patches/freedesktop-sdk.manifest.json", *CORE_DERIVED)]
-    elif element in RELEASES:
-        paths += [ROOT / "elements" / extra for extra in RELEASES[element].derived]
-    with rollback_on_failure(paths):
-        if element == CORE:
-            update_core()
-        elif element in RELEASES:
-            update_release(element, out)
-        else:
-            track(element)
-            # Tracking a git ref does not apply subsequent patch sources, and
-            # neither does fetching: only staging runs them. Stage before
-            # accepting the pin, inside the rollback boundary.
-            check_patches(element)
-            if element in {item[0] for item in KERNELS}:
-                print(f"REVIEW: {element}: patches apply; build the kernel "
-                      "before shipping.")
-            if out is not None:
-                item = next(item for item in matrix()["include"] if item["element"] == element)
-                run(sys.executable, ".github/scripts/track_bundle.py", "record-element",
-                    "--element", element, "--title", item["title"], "--note", item["note"],
-                    "--out", str(out))
+# ── updates ──────────────────────────────────────────────────────────────────
+
+@dataclass
+class Update:
+    element: str
+    files: list[str]
+    old: str = ""
+    new: str = ""
+    links: str = ""
+    note: str = ""
+    major: bool = False
+
+
+@dataclass
+class Report:
+    group: str
+    updates: list[Update] = field(default_factory=list)
+    failures: list[dict] = field(default_factory=list)
+
+    def to_json(self) -> str:
+        return json.dumps({"group": self.group, "updates": [asdict(u) for u in self.updates],
+                           "failures": self.failures}, indent=2) + "\n"
+
+
+def finish(policy: Policy, owner: str, saved: dict, released: tuple | None) -> Update | None:
+    """Check an owner's updated files and describe the update. Returns None
+    (with the files restored) when nothing real changed; raises UpdateError
+    to reject the update."""
+    files = changed(saved)
+    elements = [p for p in files if p.startswith("elements/") and isinstance(saved[p], bytes)]
+    for path in elements:
+        check_pins(path.removeprefix("elements/"), saved[path].decode(), (ROOT / path).read_text())
+    if not files or not any(substantive(saved[p].decode(), (ROOT / p).read_text()) for p in elements):
+        restore(saved)
+        return None
+    for path in files:
+        if path.startswith("elements/") and path.endswith(".bst"):
+            check_patches(path.removeprefix("elements/"))
+    if released:
+        old, new, link = released
+    else:
+        # The owner's own change, else the first follower that moved (the
+        # junctions hook can move alsa-utils while GBM stays put).
+        old = new = link = ""
+        rel = f"elements/{owner}"
+        for path in [rel] * (rel in elements) + [p for p in elements if p != rel]:
+            old, new, link = change_summary(saved[path].decode(), (ROOT / path).read_text())
+            if old or new:
+                if path != rel:
+                    old = f"{Path(path).stem} {old}"
+                break
+    return Update(owner, files, old, new, link, policy.elements[owner].note, is_major(old, new))
+
+
+def is_major(old: str, new: str) -> bool:
+    """True when the leading version number changed (1.5.1 -> 3.3.2). Raw
+    commits and pre-1.0 minors are not treated as majors."""
+    a, b = (re.search(r"(?<![0-9a-f])[0-9]+(?=\.)", v) for v in (old, new))
+    return bool(a and b and a[0] != b[0])
+
+
+def attempt(policy: Policy, owner: str, saved: dict, report: Report, move: bool) -> None:
+    """Update one owner from `saved` (its files before any tracking). With
+    `move`, run its updater first; otherwise a batch track already moved it."""
+    entry = policy.elements[owner]
+    print(f"{'Updating' if move else 'Checking'} {owner}", flush=True)
+    try:
+        with restored_on_failure(saved):
+            released = None
+            if move and entry.hook == "junctions":
+                update_junctions()
+            elif move and entry.release:
+                released = update_release(policy, owner)
+            elif move:
+                track(owner)
+            update = finish(policy, owner, saved, released)
+    except (OSError, ValueError, UpdateError, subprocess.CalledProcessError) as exc:
+        reason = (f"`{' '.join(map(str, exc.cmd[:6]))}` exited {exc.returncode}; see the run log"
+                  if isinstance(exc, subprocess.CalledProcessError) else str(exc))
+        print(f"FAILED {owner}: {reason}", file=sys.stderr, flush=True)
+        report.failures.append({"element": owner, "error": reason[:500]})
+        return
+    if update:
+        print(f"Updated {owner}: {update.old} -> {update.new}", flush=True)
+        report.updates.append(update)
+
+
+def update_group(policy: Policy, group: str, owners: list[str]) -> Report:
+    """Update `owners` of one group. Plain-tracked owners share one BuildStream
+    session; each is then checked on its own. After a failed batch, the owners
+    BuildStream reported (or, if it named none, every owner the batch left
+    unchanged) are retried alone, so a failure is attributed to its element."""
+    report = Report(group)
+    plain = [o for o in owners if not policy.elements[o].release and not policy.elements[o].hook]
+    before = {o: snapshot(policy.files(o)) for o in owners}
+    retry: set[str] = set()
+    try:
+        track(*plain)
+    except subprocess.CalledProcessError as exc:
+        # Retry the elements BuildStream named; if it named none, every
+        # owner the batch left unchanged is a suspect.
+        retry = getattr(exc, "failed", set()) or set(plain)
+    for owner in owners:
+        if owner not in plain:
+            attempt(policy, owner, before[owner], report, move=True)
+        elif changed(before[owner]):
+            attempt(policy, owner, before[owner], report, move=False)
+        elif owner in retry:
+            attempt(policy, owner, before[owner], report, move=True)
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     select = parser.add_mutually_exclusive_group()
-    select.add_argument("--group", choices=("all", "bundle", "tracked", "tarballs", "kernels", CORE),
-                        default="all", help="update subset (default: all)")
-    select.add_argument("--element", choices=[item[0] for item in TRACKED + KERNELS] + list(RELEASES),
-                        metavar="ELEMENT", help="one CI-managed element; use --list to see the scope")
-    parser.add_argument("--list", action="store_true", help="list selected updates without network or writes")
-    parser.add_argument("--matrix", action="store_true", help="print the CI tracking matrix as JSON")
-    parser.add_argument("--record-dir", type=Path, help="CI only: record successful bundle updates here")
-    parser.add_argument("--failure-dir", type=Path,
-                        help="CI only: record failed updates here (default: --record-dir)")
-    parser.add_argument("--pinned", action="store_true",
-                        help="print the deliberately pinned elements and reasons as JSON")
+    select.add_argument("--group", help="update one group from updates.toml")
+    select.add_argument("--element", help="update one owner and its followers")
+    parser.add_argument("--skip", default="", help="space-separated owners to hold back")
+    parser.add_argument("--list", action="store_true", help="print owners per group and exit")
+    parser.add_argument("--report", type=Path, help="write the update report (JSON) here")
     args = parser.parse_args(argv)
-    if args.matrix:
-        print(json.dumps(matrix()))
-        return 0
-    if args.pinned:
-        print(json.dumps(PINNED))
-        return 0
-    selected = []
-    if args.element:
-        selected = [args.element]
-    else:
-        if args.group in ("all", "bundle", "tracked"):
-            selected.extend(item[0] for item in TRACKED + KERNELS)
-        if args.group == "kernels":
-            selected.extend(item[0] for item in KERNELS)
-        if args.group in ("all", "bundle", "tarballs"):
-            selected.extend(RELEASES)
-        if args.group in ("all", CORE):
-            selected.append(CORE)
+    policy = load_policy()
+
     if args.list:
-        print("\n".join(selected))
+        for name in policy.groups:
+            for owner in policy.owners(name):
+                if not args.group or args.group == name:
+                    print(f"{name}\t{owner}")
         return 0
-    failed = []
-    out = args.record_dir.resolve() if args.record_dir else None
-    failures = args.failure_dir.resolve() if args.failure_dir else out
-    for element in selected:
-        print(f"Updating {element}", flush=True)
-        try:
-            update(element, out)
-        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-            print(f"FAILED {element}: {exc}", file=sys.stderr)
-            failed.append(element)
-            if failures is not None:
-                # The bundle PR lists these, so a stuck element is not only
-                # visible in this job's log.
-                reason = (f"`{' '.join(exc.cmd[:2])}` exited {exc.returncode}; see the run log"
-                          if isinstance(exc, subprocess.CalledProcessError) else str(exc))
-                record = failures / "failed" / f"{Path(element).stem}.json"
-                record.parent.mkdir(parents=True, exist_ok=True)
-                record.write_text(json.dumps({"element": element, "error": reason[:300]}) + "\n")
+
+    skip = set(args.skip.split())
+    if args.element:
+        entry = policy.elements.get(args.element)
+        if not entry or not entry.group:
+            parser.error(f"{args.element} is not an updated owner in updates.toml")
+        groups = {entry.group: [args.element]}
+    else:
+        names = [args.group] if args.group else list(policy.groups)
+        for name in names:
+            if name not in policy.groups:
+                parser.error(f"unknown group {name!r}")
+        groups = {name: [o for o in policy.owners(name) if o not in skip] for name in names}
+
+    failed = False
+    for name, owners in groups.items():
+        report = update_group(policy, name, owners)
+        if args.report:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(report.to_json())
+        failed |= bool(report.failures)
+        print(f"{name}: {len(report.updates)} updated, {len(report.failures)} failed", flush=True)
     if failed:
-        print("Failed updates (restored to their starting contents): " + ", ".join(failed),
-              file=sys.stderr)
+        print("Failed updates were restored to their starting contents.", file=sys.stderr)
         return 1
-    print("Source update pass complete. Review git diff, then run just validate.")
+    print("Review git diff, then run just validate.")
     return 0
 
 

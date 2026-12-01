@@ -1,15 +1,11 @@
-"""Offline coverage for the shared local/CI source updater."""
+"""Offline coverage for the source updater and its policy (updates.toml)."""
 
 import contextlib
-import importlib.util
 import io
-import json
-import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import textwrap
 import unittest
@@ -18,642 +14,389 @@ from unittest import mock
 from scripts import update_sources as updater
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-SHA = "b" * 40
+OLD = "a" * 40
+NEW = "b" * 40
+SUM_A = "1" * 64
+SUM_B = "2" * 64
 
 
-class SelectionTests(unittest.TestCase):
-    def select(self, *args):
-        with mock.patch.object(updater, "update") as update, \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(updater.main(list(args)), 0)
-        return [c.args[0] for c in update.call_args_list]
+def git_element(ref: str, extra: str = "") -> str:
+    return textwrap.dedent(f"""\
+        kind: manual
+        sources:
+        - kind: git_repo
+          url: github:owner/project.git
+          track: 'v*'
+          ref: {ref}
+        """) + extra
 
-    def test_default_is_full_ci_scope(self):
-        expected = [x[0] for x in updater.TRACKED + updater.KERNELS] + list(updater.RELEASES) + [updater.CORE]
-        self.assertEqual(self.select(), expected)
-        self.assertEqual(len(expected), len(set(expected)))
 
-    def test_groups_and_element(self):
-        self.assertEqual(self.select("--group", "bundle"), self.select()[:-1])
-        self.assertEqual(self.select("--group", "tracked"), [x[0] for x in updater.TRACKED + updater.KERNELS])
-        self.assertEqual(self.select("--group", "kernels"), [x[0] for x in updater.KERNELS])
-        self.assertEqual(self.select("--element", "kernel/linux-fdsdk.bst"), ["kernel/linux-fdsdk.bst"])
-        self.assertEqual(self.select("--group", "tarballs"), list(updater.RELEASES))
-        self.assertEqual(self.select("--group", "core-junctions"), [updater.CORE])
-        self.assertEqual(self.select("--element", "apps/gum.bst"), ["apps/gum.bst"])
+def tar_element(url: str, ref: str) -> str:
+    return f"kind: manual\nsources:\n- kind: tar\n  url: {url}\n  ref: {ref}\n"
 
-    def test_unknown_element_and_conflicting_selection_fail_before_work(self):
-        with mock.patch.object(updater, "update") as update, \
-                contextlib.redirect_stderr(io.StringIO()):
-            for args in (["--element", "../../oops"],
-                         ["--group", "bundle", "--element", "apps/gum.bst"]):
-                with self.assertRaises(SystemExit):
-                    updater.main(args)
-            update.assert_not_called()
 
-    def test_list_and_matrix_are_offline(self):
-        with mock.patch.object(updater, "run") as run, \
-                mock.patch.object(updater, "update") as update:
-            for args in (["--list"], ["--matrix"]):
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out):
-                    self.assertEqual(updater.main(args), 0)
-                if args == ["--matrix"]:
-                    self.assertEqual(json.loads(out.getvalue()), updater.matrix())
-            run.assert_not_called()
-            update.assert_not_called()
+class PolicyTests(unittest.TestCase):
+    def test_repository_policy_loads(self):
+        policy = updater.load_policy()
+        self.assertEqual(set(policy.groups), {"routine", "core", "junctions"})
+        self.assertTrue(policy.groups["routine"].automerge)
+        self.assertFalse(policy.groups["core"].automerge)
+        self.assertFalse(policy.groups["junctions"].automerge)
 
-    def test_failure_continues_and_returns_nonzero(self):
-        with mock.patch.object(updater, "update", side_effect=[ValueError("broken")] +
-                               [None] * (len(updater.RELEASES) - 1)) as update, \
-                contextlib.redirect_stdout(io.StringIO()), \
-                contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(updater.main(["--group", "tarballs"]), 1)
-        self.assertEqual(update.call_count, len(updater.RELEASES))
-        first_element = next(iter(updater.RELEASES))
-        self.assertIn(first_element, err.getvalue())
+    def test_every_listed_element_exists(self):
+        for element in updater.load_policy().elements:
+            self.assertTrue((REPOSITORY / "elements" / element).is_file(), element)
 
-    def test_matrix_preserves_review_notes_and_adds_oci_source(self):
-        items = {x["element"]: x for x in updater.matrix()["include"]}
-        self.assertEqual(len(items), len(updater.TRACKED) + len(updater.KERNELS))
-        for kernel, _, _ in updater.KERNELS:
-            self.assertIn("kernel patches", items[kernel]["note"])
-        self.assertIn("apps/brew-tarball.bst", items)
-        self.assertIn("input/boost.bst", items)
-        self.assertEqual(items["hardware/usbmuxd.bst"]["note"],
-                         "review: unreleased branch head")
-        for element in items:
-            self.assertTrue((REPOSITORY / "elements" / element).is_file())
-
-    def test_every_network_source_has_an_updater_or_a_pin_reason(self):
-        # Every source kind is a network source unless it is local content
-        # or a dependency list that moves with the element owning it, so a
-        # kind nobody listed here still needs an updater.
+    def test_every_network_source_has_a_policy(self):
+        # Every kind is a network source unless it is local content or a
+        # dependency list that moves with the element owning it.
         network = re.compile(r"^\s*- kind:\s*(?!(?:local|patch|patch_queue|cargo2|registry|go_module"
                              r"|gen_cargo_lock)\s*$)\S+\s*$", re.MULTILINE)
-        updated = ({x[0] for x in updater.TRACKED + updater.KERNELS} | set(updater.RELEASES)
-                   | {"gnome-build-meta.bst", "freedesktop-sdk.bst",
-                      "plugins/buildstream-plugins-community.bst"})
-        self.assertFalse(updated & set(updater.DERIVED), "element is both updated and derived")
-        for element, owner in updater.DERIVED.items():
-            self.assertTrue(owner == updater.CORE or element in updater.RELEASES[owner].derived,
-                            f"{owner} does not move {element}")
-        updated |= set(updater.DERIVED)
-        self.assertFalse(updated & set(updater.PINNED), "element is both updated and pinned")
-        unclassified = []
-        for path in sorted((REPOSITORY / "elements").rglob("*.bst")):
-            element = str(path.relative_to(REPOSITORY / "elements"))
-            if network.search(path.read_text()) and element not in updated | set(updater.PINNED):
-                unclassified.append(element)
-        self.assertEqual(unclassified, [], "add each element to TRACKED or RELEASES, "
-                         "or to PINNED with the reason it cannot be updated")
-        for element, reason in updater.PINNED.items():
-            self.assertTrue((REPOSITORY / "elements" / element).is_file(), element)
-            self.assertTrue(reason.strip(), element)
+        policy = updater.load_policy()
+        missing = [str(p.relative_to(REPOSITORY / "elements"))
+                   for p in sorted((REPOSITORY / "elements").rglob("*.bst"))
+                   if network.search(p.read_text())
+                   and str(p.relative_to(REPOSITORY / "elements")) not in policy.elements]
+        self.assertEqual(missing, [], "add each element to updates.toml (group, follows or pinned)")
+
+    def test_kernel_and_boot_chain_never_merge_themselves(self):
+        policy = updater.load_policy()
+        for element in ("kernel/linux-fdsdk.bst", "overrides/bootc.bst", "auth/sudo-rs.bst",
+                        "gnome-build-meta.bst", "desktop/niri.bst"):
+            self.assertFalse(policy.groups[policy.elements[element].group].automerge, element)
+        self.assertTrue(policy.elements["boot/fedora-shim.bst"].pinned)
 
     def test_hyperv_daemons_tracks_the_kernel_source(self):
         # Hyper-V daemons build from the kernel's tools/hv. Sharing url, track
-        # and exclude with the kernel moves both to the same tag on each run.
+        # and exclude, in the same group, moves both to the same tag each run.
         def git_source(element):
             text = (REPOSITORY / "elements" / element).read_text()
             block = re.search(r"^- kind: git_repo\n((?:  [^\n]*\n)+)", text, re.MULTILINE)
             self.assertIsNotNone(block, element)
-            lines = [line for line in block[1].splitlines()
-                     if not line.lstrip().startswith("#")]
-            return [line for line in lines if not line.startswith("  ref:")]
-        self.assertEqual(git_source("virt/hyperv-daemons.bst"),
-                         git_source("kernel/linux-fdsdk.bst"))
+            return [line for line in block[1].splitlines()
+                    if not line.lstrip().startswith("#") and not line.startswith("  ref:")]
+        self.assertEqual(git_source("virt/hyperv-daemons.bst"), git_source("kernel/linux-fdsdk.bst"))
+        policy = updater.load_policy()
+        self.assertEqual(policy.elements["virt/hyperv-daemons.bst"].group,
+                         policy.elements["kernel/linux-fdsdk.bst"].group)
+
+    def test_releases_match_their_elements(self):
+        policy = updater.load_policy()
+        for element, entry in policy.elements.items():
+            if entry.release and not entry.release.generator:
+                text = (REPOSITORY / "elements" / element).read_text()
+                updater.pinned_version(text, entry.release)
+                for follower in policy.followers(element):
+                    ftext = (REPOSITORY / "elements" / follower).read_text()
+                    self.assertEqual(updater.pinned_version(ftext, entry.release),
+                                     updater.pinned_version(text, entry.release), follower)
+
+    def test_invalid_policies_are_rejected(self):
+        bad = [
+            '[groups.g]\n["a.bst"]\ngroup = "g"\npinned = "x"\n',
+            '[groups.g]\n["a.bst"]\ngroup = "nope"\n',
+            '[groups.g]\n["a.bst"]\ngroup = "g"\n["b.bst"]\nfollows = "a.bst"\n',
+            '[groups.g]\n["a.bst"]\nfollows = "missing.bst"\n',
+            '[groups.g]\n["a.bst"]\ngroup = "g"\nhook = "other"\n',
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for text in bad:
+                path = Path(tmp) / "updates.toml"
+                path.write_text(text)
+                with self.assertRaises(ValueError, msg=text):
+                    updater.load_policy(path)
 
 
-# A tag and asset name each release's patterns accept, newer than any pin.
-SAMPLE_TAGS = ("v99.88.77", "99.88.77", "stable-99.88.77", "a" * 40, "99999", "999.88.77",
-               "2.24.99-9+deb12u9", "99.88.77.66", "6.88.77")
-SAMPLE_ASSETS = ("open-vm-tools-99.88.77-12345.tar.gz", "MangoHud-99.88.77.r0.gabcdef0.tar.gz")
+class SelectionTests(unittest.TestCase):
+    def test_list_is_offline(self):
+        out = io.StringIO()
+        with mock.patch.object(updater, "run") as run, contextlib.redirect_stdout(out):
+            self.assertEqual(updater.main(["--list"]), 0)
+        run.assert_not_called()
+        groups = {line.split("\t")[0] for line in out.getvalue().splitlines()}
+        self.assertEqual(groups, {"routine", "core", "junctions"})
+
+    def test_followers_pinned_and_unknown_cannot_be_selected(self):
+        for args in (["--element", "apps/zig.bst"], ["--element", "boot/fedora-shim.bst"],
+                     ["--element", "../../oops"], ["--group", "nope"]):
+            with mock.patch.object(updater, "update_group") as update, \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                updater.main(args)
+            update.assert_not_called()
+
+    def test_skip_holds_owners_back(self):
+        with mock.patch.object(updater, "update_group",
+                               return_value=updater.Report("routine")) as update, \
+                contextlib.redirect_stdout(io.StringIO()):
+            updater.main(["--group", "routine", "--skip", "apps/gum.bst apps/brew.bst"])
+        owners = update.call_args.args[2]
+        self.assertNotIn("apps/gum.bst", owners)
+        self.assertIn("apps/fastfetch.bst", owners)
 
 
-def sample(release):
-    tag = next(t for t in SAMPLE_TAGS if re.fullmatch(release.tag_pattern, t))
-    asset = next((a for a in SAMPLE_ASSETS if re.fullmatch(release.asset, a)), "") if release.asset else ""
-    return tag, asset
+class PinTests(unittest.TestCase):
+    def test_tag_bump_is_accepted(self):
+        updater.check_pins("x", git_element(f"v1.0-0-g{OLD}"), git_element(f"v1.1-0-g{NEW}"))
+
+    def test_moved_tag_is_rejected(self):
+        with self.assertRaisesRegex(updater.UpdateError, "moved"):
+            updater.check_pins("x", git_element(f"v1.0-0-g{OLD}"), git_element(f"v1.0-0-g{NEW}"))
+
+    def test_older_tag_for_the_same_commit_is_rejected(self):
+        with self.assertRaisesRegex(updater.UpdateError, "older"):
+            updater.check_pins("x", git_element(f"v1.1-0-g{OLD}"), git_element(f"v1.0-0-g{OLD}"))
+
+    def test_rerolled_tarball_is_rejected(self):
+        url = "https://example.org/foo-1.0.tar.gz"
+        with self.assertRaisesRegex(updater.UpdateError, "different content"):
+            updater.check_pins("x", tar_element(url, SUM_A), tar_element(url, SUM_B))
+        updater.check_pins("x", tar_element(url, SUM_A),
+                           tar_element(url.replace("1.0", "1.1"), SUM_B))
+
+    def test_docker_tags_may_move(self):
+        def docker(digest):
+            return f"sources:\n- kind: docker\n  url: ghcr:o/i\n  track: latest\n  ref: {digest}\n"
+        updater.check_pins("x", docker(SUM_A), docker(SUM_B))
+
+    def test_major_versions(self):
+        self.assertTrue(updater.is_major("1.5.1", "3.3.2"))
+        self.assertTrue(updater.is_major("v1.9", "v2.0"))
+        self.assertFalse(updater.is_major("v1.12.0", "v1.13.0"))
+        self.assertFalse(updater.is_major("33e781402501", "1.18.0"))
+        self.assertFalse(updater.is_major("1.1.1+72 (3ded00c9985a)", "1.1.1+89 (78a75a31a6c0)"))
+
+    def test_anitya_checksums_belong_to_their_version(self):
+        def anitya(version, digest):
+            return ("sources:\n- kind: anitya\n  project-id: 1\n"
+                    "  url: https://example.org/foo-{version}.tar.xz\n"
+                    f"  ref:\n    version: {version}\n    sha256sum: {digest}\n")
+        updater.check_pins("x", anitya("1.0", SUM_A), anitya("1.1", SUM_B))
+        with self.assertRaisesRegex(updater.UpdateError, "different content"):
+            updater.check_pins("x", anitya("1.0", SUM_A), anitya("1.0", SUM_B))
+
+    def test_cargo_crates_are_not_pins(self):
+        cargo = textwrap.dedent(f"""\
+            - kind: cargo2
+              url: crates:crates
+              ref:
+              - kind: registry
+                name: serde
+                version: '1.0'
+                sha: {SUM_A}
+            """)
+        self.assertEqual(updater.pins(git_element(f"v1-0-g{OLD}", cargo)),
+                         [updater.Pin("git_repo", "github:owner/project.git", "ref",
+                                      f"v1-0-g{OLD}", "")])
+
+    def test_arch_conditionals_give_one_pin_per_url(self):
+        text = textwrap.dedent(f"""\
+            sources:
+            - kind: remote
+              (?):
+              - arch == "x86_64":
+                  url: https://example.org/v1/a-amd64.gz
+                  ref: {SUM_A}
+              - arch == "aarch64":
+                  url: https://example.org/v1/a-arm64.gz
+                  ref: {SUM_B}
+            """)
+        self.assertEqual([p.url for p in updater.pins(text)],
+                         ["https://example.org/v1/a-amd64.gz", "https://example.org/v1/a-arm64.gz"])
+
+    def test_reformatted_ref_is_not_substantive(self):
+        old = git_element(f"v1.0-0-g{OLD} # v1.0")
+        self.assertFalse(updater.substantive(old, git_element(f"v1.0-0-g{OLD}")))
+        self.assertTrue(updater.substantive(old, git_element(f"v1.1-0-g{NEW}")))
+
+    def test_requoted_cargo_versions_are_not_substantive(self):
+        self.assertFalse(updater.substantive('    version: "0.7.0"\n', "    version: 0.7.0\n"))
+
+    def test_change_summary(self):
+        old, new, links = updater.change_summary(git_element(f"v1.0-0-g{OLD}"),
+                                                 git_element(f"v1.1-0-g{NEW}"))
+        self.assertEqual((old, new), ("v1.0", "v1.1"))
+        self.assertIn("releases/tag/v1.1", links)
+        self.assertIn("compare/v1.0...v1.1", links)
+        old, new, links = updater.change_summary(git_element(f"v1.0-0-g{OLD}"),
+                                                 git_element(f"v1.0-3-g{NEW}"))
+        self.assertEqual(new, f"v1.0+3 ({NEW[:12]})")
+        self.assertIn(f"compare/v1.0...{NEW}", links)
+        old, new, _ = updater.change_summary(
+            tar_element("https://e.org/d/1.0/foo.tar", SUM_A),
+            tar_element("https://e.org/d/1.1/foo.tar", SUM_B))
+        self.assertEqual((old, new), ("1.0", "1.1"))
 
 
-class RewriteTests(unittest.TestCase):
-    def test_every_release_updates_only_urls_and_is_idempotent(self):
-        for element, release in updater.RELEASES.items():
-            if release.generator:
+class ReleaseRewriteTests(unittest.TestCase):
+    RELEASE = updater.Release(repo="o/r", pattern=r"download/(?P<version>v[0-9.]+)/",
+                              replacement="download/{tag}/", urls=2,
+                              tag_pattern=r"v[0-9.]+")
+
+    def test_rewrites_source_urls_only(self):
+        text = ("  url: https://x/download/v1.0/a-amd64.gz\n"
+                "  url: https://x/download/v1.0/completion.bash\n"
+                "  # https://x/download/v1.0/comment\n")
+        out = updater.rewrite_release(text, self.RELEASE, "v1.1")
+        self.assertIn("v1.1/a-amd64", out)
+        self.assertIn("v1.1/completion.bash", out)
+        self.assertIn("v1.0/comment", out)
+
+    def test_wrong_url_count_fails(self):
+        with self.assertRaises(updater.UpdateError):
+            updater.rewrite_release("  url: https://x/download/v1.0/a\n", self.RELEASE, "v1.1")
+
+    def test_unexpected_tag_fails(self):
+        with self.assertRaises(updater.UpdateError):
+            updater.rewrite_release("", self.RELEASE, "nightly")
+
+
+class GroupTests(unittest.TestCase):
+    """update_group against a scratch repository with a fake `bst source track`."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "elements").mkdir()
+        self.policy = updater.Policy(
+            {"g": updater.Group(automerge=True, title="g")},
+            {"a.bst": updater.Entry(group="g", note="note a"),
+             "b.bst": updater.Entry(group="g"),
+             "c.bst": updater.Entry(group="g")})
+        for name in ("a", "b", "c"):
+            (self.root / "elements" / f"{name}.bst").write_text(git_element(f"v1.0-0-g{OLD}"))
+        self.moves: dict[str, str] = {}
+        self.broken: set[str] = set()
+        self.calls: list[tuple[str, ...]] = []
+        patches = [mock.patch.object(updater, "ROOT", self.root),
+                   mock.patch.object(updater, "track", side_effect=self.fake_track),
+                   mock.patch.object(updater, "check_patches")]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def fake_track(self, *elements):
+        self.calls.append(elements)
+        for element in elements:
+            if element in self.broken:
                 continue
-            with self.subTest(element=element):
-                original = (REPOSITORY / "elements" / element).read_text()
-                tag, asset = sample(release)
-                updated, old = updater.rewrite_release(original, release, tag, asset)
-                self.assertNotEqual(updated, original)
-                self.assertTrue(old)
-                self.assertEqual(updater.pinned_version(original, release), old.split(", ")[0])
-                keys = ("url:",) + tuple(f"{key}:" for key in release.keys)
-                unchanged = lambda text: [line for line in text.splitlines()
-                                           if not line.lstrip().startswith(keys)]
-                self.assertEqual(unchanged(updated), unchanged(original))
-                self.assertEqual(updater.rewrite_release(updated, release, tag, asset)[0], updated)
+            if element in self.moves:
+                (self.root / "elements" / element).write_text(self.moves[element])
+        if self.broken & set(elements):
+            raise subprocess.CalledProcessError(255, ["just", "bst"])
 
-    def test_multi_asset_release_moves_together(self):
-        release = updater.RELEASES["apps/tealdeer.bst"]
-        text = (REPOSITORY / "elements/apps/tealdeer.bst").read_text()
-        updated, _ = updater.rewrite_release(text, release, "v99.88.77")
-        self.assertEqual(updated.count("download/v99.88.77/"), 4)
-        fonts = updater.RELEASES["fonts/nerd-fonts-symbols.bst"]
-        text = (REPOSITORY / "elements/fonts/nerd-fonts-symbols.bst").read_text()
-        self.assertEqual(updater.rewrite_release(text, fonts, "v99.88.77")[0].count("/v99.88.77/"), 4)
+    def run_group(self):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return updater.update_group(self.policy, "g", ["a.bst", "b.bst", "c.bst"])
 
-    def test_asset_names_are_validated(self):
-        release = updater.RELEASES["virt/open-vm-tools.bst"]
-        text = (REPOSITORY / "elements/virt/open-vm-tools.bst").read_text()
-        for asset in ("", "open-vm-tools-1.2.3-4.tar.gz/../evil", "other-1.2.3-4.tar.gz"):
-            with self.subTest(asset=asset), self.assertRaises(ValueError):
-                updater.rewrite_release(text, release, "stable-1.2.3", asset)
+    def test_batch_tracks_once_and_reports_updates(self):
+        self.moves = {"a.bst": git_element(f"v1.1-0-g{NEW}")}
+        report = self.run_group()
+        self.assertEqual(self.calls, [("a.bst", "b.bst", "c.bst")])
+        self.assertEqual([(u.element, u.old, u.new, u.note) for u in report.updates],
+                         [("a.bst", "v1.0", "v1.1", "note a")])
+        self.assertEqual(report.updates[0].files, ["elements/a.bst"])
+        self.assertEqual(report.failures, [])
 
-    def test_bad_tags_and_changed_url_layout_fail_closed(self):
-        release = updater.RELEASES["apps/gum.bst"]
-        text = (REPOSITORY / "elements/apps/gum.bst").read_text()
-        for tag in ("", "null", "v1.2.3/evil", "v1.2.3\nref: bad", "v1.2.3-rc1"):
-            with self.subTest(tag=tag), self.assertRaises(ValueError):
-                updater.rewrite_release(text, release, tag)
-        for text in ("kind: tar\n", "url: github_files:unexpected/file.tar.gz\n"):
-            with self.assertRaises(ValueError):
-                updater.rewrite_release(text, release, "v1.2.3")
+    def test_failure_is_attributed_and_others_kept(self):
+        self.moves = {"a.bst": git_element(f"v1.1-0-g{NEW}")}
+        self.broken = {"b.bst"}
+        report = self.run_group()
+        # a moved in the batch; b and c were retried alone to find the culprit.
+        self.assertEqual(self.calls[1:], [("b.bst",), ("c.bst",)])
+        self.assertEqual([u.element for u in report.updates], ["a.bst"])
+        self.assertEqual([f["element"] for f in report.failures], ["b.bst"])
 
+    def test_only_reported_failures_are_retried(self):
+        self.broken = {"b.bst"}
+        real = self.fake_track
 
-# Actual CLI subprocesses with recording tools on PATH. No network, Podman,
-# host changes, GitHub writes, or source changes in the real checkout.
-STUB = r'''import json, os, pathlib, re, sys
-args = sys.argv[1:]
-name = pathlib.Path(sys.argv[0]).name
-with open(os.environ["CALL_LOG"], "a") as log:
-    log.write(json.dumps([name, *args]) + "\n")
-# Newer than every pin, in the shape of each feed outside GitHub.
-FEEDS = {
-    "alsa-project.org": "alsa-utils-9.8.7.tar.bz2 alsa-utils-9.8.8.tar.bz2 alsa-utils-1.2.14.tar.bz2",
-    "developers.yubico.com": "<entry><title>pam_u2f-99.88.77.tar.gz</title></entry>",
-    "download.qt.io": '<a href="6.10.2/">6.10.2/</a> <a href="6.10.99/">6.10.99/</a> <a href="6.11.0/">',
-}
-ASSETS = {
-    "repos/vmware/open-vm-tools/": "stable-99.88.77\nopen-vm-tools-99.88.77-12345.tar.gz\nother.zip",
-}
-if name == "gh":
-    assert args[0] == "api" and args[1].startswith("repos/")
-    unprefixed = ("repos/libimobiledevice/ifuse/", "repos/karlstav/cava/")
-    default = "99.88.77" if args[1].startswith(unprefixed) else "v99.88.77"
-    if args[1].endswith("/commits/master"):
-        default = "a" * 40
-    if ".assets" in args[-1]:
-        default = next(v for k, v in ASSETS.items() if args[1].startswith(k))
-    print(os.environ.get("RELEASE_TAG", default))
-elif name == "curl" and any(k in args[-1] for k in FEEDS):
-    if os.environ.get("FAIL_FEED"):
-        sys.exit(22)
-    print(os.environ.get("FEED_BODY", next(v for k, v in FEEDS.items() if k in args[-1])))
-elif name == "curl" and "alsa-lib.bst" in args[-1]:
-    assert "ref=" + "c" * 40 in args[-1]
-    print(os.environ.get("UPSTREAM_ALSA", "sources:\n- kind: git_repo\n  url: github:alsa-project/alsa-lib.git\n  track: v*.*.*\n  ref: v9.8.7.1-0-g" + "a" * 40))
-elif name == "curl" and "buildstream-plugins-community" in args[-1]:
-    print(os.environ.get("UPSTREAM_PLUGINS", "kind: junction\n\nsources:\n- kind: tar\n  url: pypi:12/34/" + "e" * 60 + "/buildstream_plugins_community-9.9.9.tar.gz\n  ref: " + "f" * 64))
-elif name == "curl":
-    print(os.environ.get("UPSTREAM_FDSDK", "kind: junction\nsources:\n- kind: git_repo\n  url: gitlab:freedesktop-sdk/freedesktop-sdk.git\n  track: stable\n  ref: sdk-99-0-g" + "c" * 40))
-elif name == "just" and args[0] == "bst" and "checkout" in args:
-    assert args[:9] == ["bst", "--no-interactive", "-o", "arch", "x86_64",
-                        "source", "checkout", "--deps", "none"]
-    assert args[9] == "--directory" and args[10].startswith(".source-check/")
-    pathlib.Path(args[10]).mkdir(parents=True)
-    if os.environ.get("FAIL_CHECKOUT") == args[-1]:
-        print("Failed to apply patches", file=sys.stderr)
-        sys.exit(1)
-elif name == "just" and args[0] == "bst":
-    assert "source" in args and "track" in args
-    path = pathlib.Path("elements") / args[-1]
-    header, text = path.read_text().split("sources:\n", 1)
-    if args[-1] == "gnome-build-meta.bst":
-        ref = "gnome-99-0-g" + "b" * 40
-    elif args[-1] == "kernel/linux-fdsdk.bst":
-        ref = os.environ.get("KERNEL_REF", "v7.2.7-0-g" + "b" * 40)
-    else:
-        ref = "d" * 64
-    assert args[args.index("arch") + 1] == "x86_64"
-    def repin(text):
-        return re.sub(r"(?m)^(\s*ref: ).*$", lambda m: m[1] + ref, text)
-    # Simulate BuildStream's architecture selection, including partial writes
-    # before failure, without touching the other architecture's checksum.
-    if '  - arch == "x86_64":\n' in text:
-        text = re.sub(r'(?m)(^  - arch == "x86_64":\n)((?:^ {4,}[^\n]*\n)+)',
-                      lambda m: m[1] + repin(m[2]), text)
-    else:
-        text = repin(text)
-    path.write_text(header + "sources:\n" + text)
-    if os.environ.get("FAIL_ELEMENT") == args[-1]:
-        sys.exit(1)
-elif name == "just" and args[0] == "patch-sync":
-    queue = pathlib.Path("patches/freedesktop-sdk")
-    for path in queue.iterdir():
-        path.unlink()
-    (queue / "new.patch").write_text("new upstream patch")
-    pathlib.Path("patches/freedesktop-sdk.manifest.json").write_text("new manifest")
-elif name == "just" and args[0] == "patch-drift-check":
-    if os.environ.get("FAIL_DRIFT"):
-        sys.exit(1)
-else:
-    raise AssertionError((name, args))
-'''
+        def reporting(*elements):
+            try:
+                real(*elements)
+            except subprocess.CalledProcessError:
+                error = updater.TrackError(255, ["just", "bst"])
+                error.failed = {"b.bst"}
+                raise error
+        updater.track.side_effect = reporting
+        report = self.run_group()
+        self.assertEqual(self.calls[1:], [("b.bst",)])
+        self.assertEqual([f["element"] for f in report.failures], ["b.bst"])
+
+    def test_rejected_update_is_restored(self):
+        self.moves = {"a.bst": git_element(f"v1.0-0-g{NEW}")}  # tag moved
+        report = self.run_group()
+        self.assertEqual(report.updates, [])
+        self.assertIn("moved", report.failures[0]["error"])
+        self.assertEqual((self.root / "elements/a.bst").read_text(), git_element(f"v1.0-0-g{OLD}"))
+
+    def test_normalisation_only_is_dropped(self):
+        original = git_element(f"v1.0-0-g{OLD} # v1.0")
+        (self.root / "elements/a.bst").write_text(original)
+        self.moves = {"a.bst": git_element(f"v1.0-0-g{OLD}")}
+        report = self.run_group()
+        self.assertEqual(report.updates, [])
+        self.assertEqual((self.root / "elements/a.bst").read_text(), original)
+
+    def test_release_moves_its_followers(self):
+        release = updater.Release(repo="o/r", pattern=r"(?<=/)(?P<version>[0-9]+\.[0-9]+)(?=/)",
+                                  replacement="{version}", tag_pattern=r"[0-9.]+")
+        self.policy = updater.Policy(
+            {"g": updater.Group(automerge=False, title="g")},
+            {"base.bst": updater.Entry(group="g", release=release),
+             "mod.bst": updater.Entry(follows="base.bst")})
+        (self.root / "elements/base.bst").write_text(tar_element("https://q/6.1/base.tar", SUM_A))
+        (self.root / "elements/mod.bst").write_text(tar_element("https://q/6.1/mod.tar", SUM_A))
+        with mock.patch.object(updater, "latest_release", return_value=("6.2", "")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            report = updater.update_group(self.policy, "g", ["base.bst"])
+        self.assertEqual(self.calls, [(), ("base.bst", "mod.bst")])
+        self.assertEqual(report.updates[0].files, ["elements/base.bst", "elements/mod.bst"])
+        self.assertEqual((report.updates[0].old, report.updates[0].new), ("6.1", "6.2"))
+        self.assertIn("/6.2/mod.tar", (self.root / "elements/mod.bst").read_text())
+
+    def test_release_never_moves_backwards(self):
+        release = updater.Release(repo="o/r", pattern=r"/(?P<version>v[0-9.]+)/",
+                                  replacement="/{tag}/")
+        self.policy = updater.Policy({"g": updater.Group(automerge=True, title="g")},
+                                     {"r.bst": updater.Entry(group="g", release=release)})
+        text = tar_element("https://q/v2.0.0/r.tar", SUM_A)
+        (self.root / "elements/r.bst").write_text(text)
+        with mock.patch.object(updater, "latest_release", return_value=("v1.9.0", "")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            report = updater.update_group(self.policy, "g", ["r.bst"])
+        self.assertEqual((report.updates, report.failures), ([], []))
+        self.assertEqual((self.root / "elements/r.bst").read_text(), text)
 
 
-GENERATOR_STUB = r'''import json, os, pathlib, re, sys
-with open(os.environ["CALL_LOG"], "a") as log:
-    log.write(json.dumps(["generator", *sys.argv[1:]]) + "\n")
-path = pathlib.Path("elements/apps/ghostty.bst")
-path.write_text(re.sub(r"ghostty_releases:[0-9.]+/ghostty-[0-9.]+",
-                       f"ghostty_releases:{sys.argv[1]}/ghostty-{sys.argv[1]}", path.read_text()))
-if os.environ.get("FAIL_GENERATOR"):
-    sys.exit(1)
-'''
+class SnapshotTests(unittest.TestCase):
+    def test_directories_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(updater, "ROOT", Path(tmp)):
+            queue = Path(tmp) / "patches/q"
+            queue.mkdir(parents=True)
+            (queue / "0001.patch").write_text("one")
+            saved = updater.snapshot(["patches/q", "missing.txt"])
+            (queue / "0001.patch").unlink()
+            (queue / "0002.patch").write_text("two")
+            (Path(tmp) / "missing.txt").write_text("new")
+            self.assertEqual(updater.changed(saved), ["patches/q", "missing.txt"])
+            updater.restore(saved)
+            self.assertEqual(sorted(p.name for p in queue.iterdir()), ["0001.patch"])
+            self.assertFalse((Path(tmp) / "missing.txt").exists())
 
 
-class CliTests(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        (self.root / "scripts").mkdir()
-        shutil.copy2(REPOSITORY / "scripts/update_sources.py", self.root / "scripts")
-        (self.root / ".github/scripts").mkdir(parents=True)
-        shutil.copy2(REPOSITORY / ".github/scripts/track_bundle.py", self.root / ".github/scripts")
-        paths = [x[0] for x in updater.TRACKED + updater.KERNELS] + list(updater.RELEASES)
-        paths += ["gnome-build-meta.bst", "freedesktop-sdk.bst",
-                  "plugins/buildstream-plugins-community.bst", *updater.DERIVED]
-        for element in paths:
-            dest = self.root / "elements" / element
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(REPOSITORY / "elements" / element, dest)
-        queue = self.root / "patches/freedesktop-sdk"
-        queue.mkdir(parents=True)
-        (queue / "local.patch").write_text("starting local edits")
-        (self.root / "patches/freedesktop-sdk.manifest.json").write_text("starting manifest")
-        self.bin = self.root / "bin"
-        self.bin.mkdir()
-        for name in ("gh", "just", "curl"):
-            path = self.bin / name
-            path.write_text(f"#!{sys.executable}\n" + STUB)
-            path.chmod(0o755)
-        # The Ghostty generator downloads; stand in with a recorder that
-        # rewrites the release version (and can fail after a partial write).
-        generator = self.root / updater.RELEASES["apps/ghostty.bst"].generator
-        generator.parent.mkdir(parents=True)
-        generator.write_text(GENERATOR_STUB)
-        self.log = self.root / "calls.jsonl"
+class WorkflowTests(unittest.TestCase):
+    def test_workflow_matrix_matches_policy_groups(self):
+        text = (REPOSITORY / ".github/workflows/update-sources.yml").read_text()
+        matrix = re.search(r"group: \[([^\]]+)\]\n", text)[1]
+        self.assertEqual([g.strip() for g in matrix.split(",")], list(updater.load_policy().groups))
 
-    def cli(self, *args, **env):
-        return subprocess.run([sys.executable, str(self.root / "scripts/update_sources.py"), *args],
-                              cwd=self.root, text=True, capture_output=True,
-                              env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
-                                   "CALL_LOG": str(self.log), **env})
-
-    def calls(self):
-        return [json.loads(line) for line in self.log.read_text().splitlines()]
-
-    def init_recording_repo(self):
-        # record-element compares against HEAD. Use a disposable fixture repo,
-        # never the developer's checkout, to exercise the real recorder.
-        for args in (["init", "-q"],
-                     ["add", "--", "elements/kernel/linux-fdsdk.bst"],
-                     ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                      "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-                      "commit", "-qm", "fixture"]):
-            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
-
-    def snapshot(self):
-        return {str(p.relative_to(self.root)): p.read_bytes()
-                for name in ("elements", "patches") for p in (self.root / name).rglob("*")
-                if p.is_file()}
-
-    def test_release_tracks_x86_and_records_the_update(self):
-        path = self.root / "elements/apps/gum.bst"
-        result = self.cli("--element", "apps/gum.bst", "--record-dir", "tracked")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.calls()
-        self.assertEqual(calls[0][0:2], ["gh", "api"])
-        self.assertEqual([c[c.index("arch") + 1] for c in calls[1:]], ["x86_64"])
-        self.assertIn("download/v99.88.77/gum_99.88.77_Linux_x86_64", path.read_text())
-        meta = json.loads((self.root / "tracked/meta/gum.json").read_text())
-        self.assertIn("v99.88.77", meta["title"])
-        self.assertEqual((self.root / "tracked/files/elements/apps/gum.bst").read_bytes(),
-                         (self.root / "elements/apps/gum.bst").read_bytes())
-
-    def test_generated_release_regenerates_without_tracking(self):
-        path = self.root / "elements/apps/ghostty.bst"
-        old = re.search(r"ghostty_releases:([0-9.]+)/", path.read_text())[1]
-        result = self.cli("--element", "apps/ghostty.bst", "--record-dir", "tracked")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.calls()
-        self.assertEqual(calls[0][0:3], ["gh", "api", "repos/ghostty-org/ghostty/tags?per_page=100"])
-        self.assertEqual(calls[1:], [["generator", "99.88.77"]])
-        self.assertIn("ghostty_releases:99.88.77/", path.read_text())
-        meta = json.loads((self.root / "tracked/meta/ghostty.json").read_text())
-        self.assertEqual(meta["title"], f"chore(deps): update ghostty {old} -> 99.88.77")
-        self.assertIn(f"compare/v{old}...v99.88.77", meta["links"])
-
-    def test_generated_release_up_to_date_or_failed_leaves_element(self):
-        path = self.root / "elements/apps/ghostty.bst"
-        tag = "v" + re.search(r"ghostty_releases:([0-9.]+)/", path.read_text())[1]
-        before = self.snapshot()
-        for env in ({"RELEASE_TAG": tag}, {"FAIL_GENERATOR": "1"}, {"RELEASE_TAG": "tip"}):
-            with self.subTest(env=env):
-                self.log.unlink(missing_ok=True)
-                result = self.cli("--element", "apps/ghostty.bst", "--record-dir", "tracked", **env)
-                self.assertEqual(result.returncode, 0 if "RELEASE_TAG" in env and env["RELEASE_TAG"] == tag else 1)
-                self.assertEqual(self.snapshot(), before)
-                self.assertFalse((self.root / "tracked/meta").exists())
-                if "FAIL_GENERATOR" not in env:
-                    self.assertEqual([c[0] for c in self.calls()], ["gh"])
-
-    def test_tracking_failure_restores_entire_element_and_records_nothing(self):
-        path = self.root / "elements/apps/gum.bst"
-        path.write_text(path.read_text() + "\n# uncommitted user edit\n")
-        before = self.snapshot()
-        result = self.cli("--element", "apps/gum.bst", "--record-dir", "tracked",
-                          FAIL_ELEMENT="apps/gum.bst")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.snapshot(), before)
-        self.assertFalse((self.root / "tracked/meta").exists())
-
-    def test_oci_source_tracks_x86_without_release_lookup(self):
-        result = self.cli("--element", "apps/brew-tarball.bst")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(self.calls()), 1)
-        self.assertEqual([c[c.index("arch") + 1] for c in self.calls()], ["x86_64"])
-        self.assertFalse((self.root / "tracked/meta").exists())
-
-    def test_unchanged_release_does_not_track(self):
-        path = self.root / "elements/apps/gum.bst"
-        tag = re.search(r"download/(v[^/]+)/", path.read_text())[1]
-        before = self.snapshot()
-        result = self.cli("--element", "apps/gum.bst", RELEASE_TAG=tag)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(self.calls()), 1)
-        self.assertEqual(self.snapshot(), before)
-
-    def test_kernel_group_tracks_and_checks_patches(self):
-        result = self.cli("--group", "kernels")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls(), [
-            ["just", "bst", "--no-interactive", "-o", "arch", "x86_64",
-             "source", *command, element]
-            for element, _, _ in updater.KERNELS
-            for command in (["track"], ["checkout", "--deps", "none", "--directory",
-                                         f".source-check/{Path(element).stem}"])
-        ])
-        text = (self.root / "elements/kernel/linux-fdsdk.bst").read_text()
-        self.assertIn(f"ref: v7.2.7-0-g{SHA}", text)
-        self.assertIn(re.search(r"track: .*", (REPOSITORY / "elements/kernel/linux-fdsdk.bst").read_text())[0],
-                      text)
-        self.assertNotIn("gh", [call[0] for call in self.calls()])
-
-    def test_next_kernel_patterns_and_rc_refs_are_preserved(self):
-        linux = self.root / "elements/kernel/linux-fdsdk.bst"
-        linux.write_text(re.sub(r"track: v[0-9.]+\*\n(  exclude:\n(  - \S+\n)+)?", "track: v*\n",
-                                linux.read_text()))
-        result = self.cli("--group", "kernels", KERNEL_REF=f"v7.3-rc4-0-g{SHA}")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("track: v*\n", linux.read_text())
-        self.assertIn(f"ref: v7.3-rc4-0-g{SHA}", linux.read_text())
-
-    def test_failed_kernel_restores_local_edits_and_records_nothing(self):
-        for element, _, _ in updater.KERNELS:
-            with self.subTest(element=element):
-                path = self.root / "elements" / element
-                path.write_text(path.read_text() + "\n# uncommitted local edit\n")
-                before = self.snapshot()
-                result = self.cli("--element", element, "--record-dir", "tracked",
-                                  FAIL_ELEMENT=element)
-                self.assertEqual(result.returncode, 1)
-                self.assertEqual(self.snapshot(), before)
-                self.assertFalse((self.root / "tracked/meta").exists())
-
-    def test_kernel_patch_failure_restores_local_edits_and_records_nothing(self):
-        for element, _, _ in updater.KERNELS:
-            with self.subTest(element=element):
-                path = self.root / "elements" / element
-                path.write_text(path.read_text() + "\n# uncommitted local edit\n")
-                before = self.snapshot()
-                result = self.cli("--element", element, "--record-dir", "tracked",
-                                  FAIL_CHECKOUT=element)
-                self.assertEqual(result.returncode, 1, result.stdout)
-                self.assertIn("Failed to apply patches", result.stderr)
-                self.assertEqual(self.snapshot(), before)
-                self.assertFalse((self.root / "tracked/meta").exists())
-
-    def test_kernel_patch_failure_records_nothing(self):
-        self.init_recording_repo()
-        linux = self.root / "elements/kernel/linux-fdsdk.bst"
-        before = linux.read_bytes()
-        result = self.cli("--group", "kernels", "--record-dir", "tracked",
-                          FAIL_CHECKOUT="kernel/linux-fdsdk.bst")
-        self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertEqual(linux.read_bytes(), before)
-        self.assertFalse((self.root / "tracked/files/elements/kernel/linux-fdsdk.bst").exists())
-
-    def test_unchanged_kernel_ref_still_checks_patches(self):
-        path = self.root / "elements/kernel/linux-fdsdk.bst"
-        ref = re.search(r"^  ref: (\S+)$", path.read_text(), re.MULTILINE)[1]
-        before = self.snapshot()
-        result = self.cli("--element", "kernel/linux-fdsdk.bst", KERNEL_REF=ref,
-                          FAIL_CHECKOUT="kernel/linux-fdsdk.bst")
-        self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("checkout", self.calls()[-1])
-        self.assertEqual(self.snapshot(), before)
-
-    def test_successful_kernel_check_records_the_element(self):
-        self.init_recording_repo()
-        result = self.cli("--element", "kernel/linux-fdsdk.bst", "--record-dir", "tracked",
-                          KERNEL_REF=f"v7.2.9-0-g{SHA}")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("checkout", self.calls()[-1])
-        recorded = self.root / "tracked/files/elements/kernel/linux-fdsdk.bst"
-        self.assertIn(f"ref: v7.2.9-0-g{SHA}", recorded.read_text())
-        self.assertEqual(recorded.read_bytes(),
-                         (self.root / "elements/kernel/linux-fdsdk.bst").read_bytes())
-
-    def test_qt_modules_move_with_qt6_base_within_its_series(self):
-        result = self.cli("--element", "desktop/qt6-base.bst", "--record-dir", "tracked")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        modules = ["base"] + [Path(e).stem.removeprefix("qt6-") for e, owner in updater.DERIVED.items()
-                              if owner == "desktop/qt6-base.bst"]
-        self.assertEqual(len(modules), 6)
-        for module in modules:
-            with self.subTest(module=module):
-                text = (self.root / f"elements/desktop/qt6-{module}.bst").read_text()
-                # The feed's 6.11.0 is outside the pinned 6.10 series.
-                self.assertIn(f"qt/6.10/6.10.99/submodules/qt{module}-everywhere-src-6.10.99.tar.xz", text)
-                self.assertIn(["just", "bst", "--no-interactive", "-o", "arch", "x86_64",
-                               "source", "track", f"desktop/qt6-{module}.bst"], self.calls())
-        meta = json.loads((self.root / "tracked/meta/qt6-base.json").read_text())
-        self.assertEqual(sorted(meta["files"]),
-                         sorted(f"elements/desktop/qt6-{module}.bst" for module in modules))
-
-    def test_feed_release_tracks_checksum_and_never_moves_backwards(self):
-        path = self.root / "elements/auth/pam-u2f.bst"
-        result = self.cli("--element", "auth/pam-u2f.bst", "--record-dir", "tracked")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls()[0][:2], ["curl", "-fsSL"])
-        self.assertIn("pam_u2f-99.88.77.tar.gz", path.read_text())
-        self.assertIn("ref: " + "d" * 64, path.read_text())
-        meta = json.loads((self.root / "tracked/meta/pam-u2f.json").read_text())
-        self.assertIn("99.88.77", meta["title"])
-        before = self.snapshot()
-        for body in ("<entry><title>pam_u2f-1.0.0.tar.gz</title></entry>", "not xml", "{}"):
-            with self.subTest(body=body):
-                self.log.unlink(missing_ok=True)
-                result = self.cli("--element", "auth/pam-u2f.bst", FEED_BODY=body)
-                if "pam_u2f-" in body:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn("keeping it", result.stdout)
-                else:
-                    self.assertEqual(result.returncode, 1)
-                self.assertEqual(self.snapshot(), before)
-
-    def test_core_derives_pin_and_syncs_patches_without_independent_sdk_track(self):
-        result = self.cli("--group", "core-junctions")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.calls()
-        self.assertEqual(calls[0][-1], "gnome-build-meta.bst")
-        self.assertIn(f"ref={SHA}", calls[1][-1])
-        self.assertIn("elements%2Fplugins%2Fbuildstream-plugins-community.bst", calls[2][-1])
-        self.assertIn(f"ref={SHA}", calls[2][-1])
-        self.assertIn("elements%2Fcomponents%2Falsa-lib.bst", calls[3][-1])
-        self.assertEqual(calls[4][-1], updater.ALSA_UTILS.feed)
-        self.assertEqual(calls[5], ["just", "bst", "--no-interactive", "-o", "arch", "x86_64",
-                                    "source", "track", "hardware/alsa-utils.bst"])
-        self.assertEqual(calls[6:], [["just", "patch-sync"], ["just", "patch-drift-check"]])
-        # The alsa-lib 9.8.7.1 hotfix pairs with alsa-utils 9.8.7, never 9.8.8.
-        alsa = (self.root / "elements/hardware/alsa-utils.bst").read_text()
-        self.assertIn("url: alsa_project:utils/alsa-utils-9.8.7.tar.bz2\n", alsa)
-        self.assertIn("sdk-99-0-g" + "c" * 40,
-                      (self.root / "elements/freedesktop-sdk.bst").read_text())
-        plugins = (self.root / "elements/plugins/buildstream-plugins-community.bst").read_text()
-        self.assertIn("buildstream_plugins_community-9.9.9.tar.gz\n  ref: " + "f" * 64, plugins)
-
-    def test_core_failure_restores_both_pins_patch_deletions_additions_and_manifest(self):
-        before = self.snapshot()
-        result = self.cli("--group", "core-junctions", FAIL_DRIFT="1")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.snapshot(), before)
-
-    def test_invalid_upstream_pin_fails_before_patch_sync(self):
-        before = self.snapshot()
-        result = self.cli("--group", "core-junctions", UPSTREAM_FDSDK="not a junction")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.snapshot(), before)
-        self.assertEqual(len(self.calls()), 2)
-
-    def test_invalid_upstream_plugins_pin_restores_core_and_skips_patch_sync(self):
-        before = self.snapshot()
-        result = self.cli("--group", "core-junctions", UPSTREAM_PLUGINS="kind: junction")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.snapshot(), before)
-        self.assertEqual(len(self.calls()), 3)
-
-    def test_core_rejects_unreadable_derived_pins_and_restores_everything(self):
-        before = self.snapshot()
-        for env in ({"UPSTREAM_ALSA": "sources:\n- kind: git_repo\n  ref: main\n"},
-                    {"UPSTREAM_ALSA": "  ref: v5.5.5-0-g" + "a" * 40 + "\n"}):
-            with self.subTest(env=env):
-                result = self.cli("--group", "core-junctions", **env)
-                self.assertEqual(result.returncode, 1)
-                self.assertEqual(self.snapshot(), before)
-
-    def test_patched_elements_must_still_apply_their_patches(self):
-        for element in ("virt/open-vm-tools.bst", "diagnostics/nicstat.bst"):
-            with self.subTest(element=element):
-                path = self.root / "elements" / element
-                path.write_text(path.read_text() + "\n# local edit\n")
-                before = self.snapshot()
-                self.log.unlink(missing_ok=True)
-                result = self.cli("--element", element, "--record-dir", "tracked",
-                                  FAIL_CHECKOUT=element)
-                self.assertEqual(result.returncode, 1)
-                self.assertIn("checkout", self.calls()[-1])
-                self.assertEqual(self.snapshot(), before)
-                self.assertFalse((self.root / "tracked/meta").exists())
-                self.assertFalse((self.root / ".source-check").exists())
-        result = self.cli("--element", "virt/open-vm-tools.bst")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("open-vm-tools-99.88.77-12345.tar.gz",
-                      (self.root / "elements/virt/open-vm-tools.bst").read_text())
-        self.assertFalse((self.root / ".source-check").exists())
-
-    def test_failures_are_recorded_for_the_bundle_pr(self):
-        result = self.cli("--element", "apps/gum.bst", "--record-dir", "tracked",
-                          RELEASE_TAG="not-a-tag")
-        self.assertEqual(result.returncode, 1)
-        record = json.loads((self.root / "tracked/failed/gum.json").read_text())
-        self.assertEqual(record["element"], "apps/gum.bst")
-        self.assertIn("Unexpected release tag", record["error"])
-        # The matrix records updates in a later step, so it names the directory itself.
-        result = self.cli("--element", "hardware/brlaser.bst", "--failure-dir", "elsewhere",
-                          FAIL_ELEMENT="hardware/brlaser.bst")
-        self.assertEqual(result.returncode, 1)
-        record = json.loads((self.root / "elsewhere/failed/brlaser.json").read_text())
-        self.assertIn("exited 1", record["error"])
-        self.assertFalse((self.root / "tracked/failed/brlaser.json").exists())
-
-    def test_pinned_reasons_are_printed_offline(self):
-        result = self.cli("--pinned")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), updater.PINNED)
-        self.assertFalse(self.log.exists())
-
-    def test_failed_release_does_not_drop_other_records(self):
-        result = self.cli("--group", "tarballs", "--record-dir", "tracked",
-                          FAIL_ELEMENT="apps/tealdeer.bst")
-        self.assertEqual(result.returncode, 1)
-        # The failed element's partial write is rolled back; every other
-        # release is still recorded.
-        self.assertEqual(sorted(p.stem for p in (self.root / "tracked/meta").glob("*.json")),
-                         sorted(Path(e).stem
-                                for e in updater.RELEASES if e != "apps/tealdeer.bst"))
-
-
-class GhosttyZigTests(unittest.TestCase):
-    def setUp(self):
-        spec = importlib.util.spec_from_file_location(
-            "generate_ghostty_sources", REPOSITORY / "files/scripts/generate_ghostty_sources.py")
-        self.gen = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.gen)
-
-    def entry(self, version, sha="e" * 64):
-        return {"x86_64-linux": {"tarball": f"https://ziglang.org/download/{version}/"
-                                            f"zig-x86_64-linux-{version}.tar.xz", "shasum": sha}}
-
-    def test_zig_follows_the_newest_patch_of_ghosttys_minor(self):
-        index = {"master": {}, **{v: self.entry(v) for v in ("0.17.0", "0.17.2", "0.18.0", "0.16.9")}}
-        self.assertEqual(self.gen.zig_for("0.17.0", index), ("0.17.2", "e" * 64))
-        self.assertEqual(self.gen.zig_for("0.16.0", index)[0], "0.16.9")
-        for bad in ({"0.19.0": self.entry("0.19.0", "not-a-sha")},
-                    {"0.19.0": {"x86_64-linux": {"tarball": "https://evil.invalid/zig.tar.xz",
-                                                 "shasum": "e" * 64}}}, {}):
-            with self.subTest(index=bad), self.assertRaises(ValueError):
-                self.gen.zig_for("0.19.0", bad)
-
-    def test_ci_uses_shared_updater_and_keeps_partial_artifacts(self):
-        text = (REPOSITORY / ".github/workflows/track-bst-sources.yml").read_text()
-        self.assertIn("python3 scripts/update_sources.py --matrix", text)
-        self.assertIn("fromJSON(needs.tracking-matrix.outputs.matrix)", text)
-        self.assertIn('just update-sources --element "$ELEMENT" --failure-dir "$RUNNER_TEMP/tracked"', text)
-        self.assertIn("name: track-failed-${{ strategy.job-index }}", text)
-        self.assertIn('--pinned "$RUNNER_TEMP/pinned.json"', text)
-        self.assertIn('just update-sources --group tarballs --record-dir "$RUNNER_TEMP/tracked"', text)
-        self.assertIn("- name: Upload updates\n        if: ${{ !cancelled() }}", text)
-        self.assertNotIn("source track", text)
-        self.assertIn("just update-sources --group core-junctions", text)
-        justfile = (REPOSITORY / "Justfile").read_text()
-        self.assertIn('[positional-arguments]\nupdate-sources *FLAGS:\n'
-                      '    python3 scripts/update_sources.py "$@"', justfile)
-        self.assertIn("scripts.test_update_sources", justfile)
+    def test_automerge_requires_the_boot_tested_image_and_validate(self):
+        text = (REPOSITORY / ".github/workflows/update-automerge.yml").read_text()
+        self.assertIn('select(.name == "image")', text)
+        self.assertIn("check_name=validate", text)
+        self.assertIn("--match-head-commit", text)
+        self.assertIn("any(.labels[]; .name == \"automerge\")", text)
 
 
 if __name__ == "__main__":
