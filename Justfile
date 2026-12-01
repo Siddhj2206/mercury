@@ -1407,17 +1407,20 @@ boot-test: _ensure-bcvk
 
     # SSH comes up at ssh-access.target, before the boot transaction
     # finishes (brew-setup alone holds multi-user.target for ~25s), so wait
-    # for systemd to leave "starting" before checking targets.
-    STATE=starting
-    until [ -n "$STATE" ] && [ "$STATE" != starting ] && [ "$STATE" != initializing ]; do
+    # for systemd to leave "starting" before checking targets. Match the
+    # finished states explicitly: bcvk passes ssh's own warnings through on
+    # stdout and its pty can end lines with CR, so a "starting\r" must not
+    # count as finished.
+    STATE=
+    while :; do
+        case "$STATE" in running|degraded|maintenance) break ;; esac
         if [ $((SECONDS - START)) -ge "$TIMEOUT" ]; then
-            echo "FAIL: boot did not finish within ${TIMEOUT}s" >&2
+            echo "FAIL: boot did not finish within ${TIMEOUT}s (last state: ${STATE:-unknown})" >&2
             vm_ssh systemctl list-jobs --no-pager || true
             exit 1
         fi
         sleep 5
-        # bcvk passes ssh's own warnings through on stdout; keep the last line.
-        STATE=$(vm_ssh systemctl is-system-running 2>/dev/null | tail -n1 || true)
+        STATE=$(vm_ssh systemctl is-system-running 2>/dev/null | tr -d '\r' | tail -n1 | tr -d '[:space:]' || true)
     done
     echo "==> Boot finished after ~$((SECONDS - START))s: ${STATE}"
     vm_ssh systemctl --failed --no-pager --no-legend || true
