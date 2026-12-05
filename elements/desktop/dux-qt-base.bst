@@ -11,7 +11,7 @@ sources:
 - kind: git_repo
   url: github:duxlabs-dev/dux-qt-base.git
   track: 'v[0-9]*.[0-9]*.[0-9]*'
-  ref: v0.4.73-0-g0ea003e30fc92c51943ab7660b58d883708e25c2
+  ref: v0.4.75-0-gf6514dfab2bdeb4d71e53f70431af3f55288e9de
 
 build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-cmake.bst
