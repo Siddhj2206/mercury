@@ -22,7 +22,7 @@ sources:
   track: v7.3*
   exclude:
   - v7.3-rc*
-  ref: v7.3.1-0-g79a907609d53d5cd645b42c11550d295d43abf99
+  ref: v7.3.7-0-gc75c928bb4af01748aa107d9fb254e7ac79c49a9
 - kind: local
   path: files/hyperv
   directory: mercury-hyperv
