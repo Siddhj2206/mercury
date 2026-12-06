@@ -13,7 +13,6 @@ with this page.
 | `update-automerge.yml` | `Build Mercury` completes | Merges `automerge`-labeled update PRs after Validate and the boot-tested build pass on their head commit |
 | `build-health.yml` | Daily schedule, manual | Opens an issue when main stops publishing; closes it once main builds again |
 | `prune-bst-cache.yml` | Weekly schedule, manual (report only unless `delete`) | Deletes cache packs older than 30 days outside the image's closure |
-| `scorecard.yml` | Weekly schedule, pushes to `main` | OpenSSF Scorecard supply-chain analysis |
 | `validate-renovate.yml` | Changes to `renovate.json5` | Config validation |
 
 ## Updates

@@ -1,83 +1,43 @@
 ---
 name: mercury-buildstream
-description: BuildStream elements, junctions, patches, dependency graphs, and build failures in Mercury. Use when editing elements, project.conf, junctions, or patches.
-metadata:
-  context7-sources:
-    - /apache/buildstream
+description: BuildStream elements, native packaging (Rust, Go, Zig, C/Meson, binary releases), junctions, patches, and updates.toml in Mercury.
 ---
 
-# Mercury BuildStream
+# Mercury BuildStream & Packaging
 
-Mercury builds the bootc desktop image entirely from source using BuildStream 2.
-Never translate RPM, DNF, COPR, or Containerfile workflows into this repository.
+Mercury builds its bootc desktop image from source with BuildStream 2 (`just bst ...`). Never use `dnf`, `rpm-ostree`, COPRs, or Containerfile package installs.
 
-## When to Use
+## Process
 
-- Creating, editing, or removing `.bst` elements in `elements/`
-- Modifying `project.conf` or junction configurations (`elements/gnome-build-meta.bst`, `elements/freedesktop-sdk.bst`)
-- Managing downstream patches in `patches/`
-- Triaging build, sandbox, or artifact cache failures in local runs or CI
-
-## When NOT to Use
-
-- Workstation Homebrew integration → load `mercury-workstation`
-- End-user `mercury` command recipes → load `mercury-cli`
-- Desktop stack elements (niri, Triton, greetd) → load `mercury-desktop`
-- Image layer composition and boot verification → load `mercury-image`
-
-## Core Process
-
-1. **Inspect Graph**: Run `just bst show --deps all <element>` to trace dependencies and dependents.
-2. **Consult Nearest Pattern**: Check elements with similar build systems (`manual`, `autotools`, `meson`, `cmake`). Elements live under `elements/{mercury,system,desktop,core,oci,gnomeos-deps}/`.
-3. **Verify Syntax**: Check syntax against official BuildStream documentation (`/apache/buildstream`).
-4. **Implement Deterministically**: Ensure build/install steps are reproducible (no network, timestamps, or host identity).
-5. **Validate Graph**: Run `just validate` locally. Use CI for element
-   builds and image tests.
-6. **Patch Hygiene**: For junction patches, update `patches/`, stage the patched junction with `just bst show`, and set `Upstream-Status:` headers.
+1. **Inspect the graph**: `just bst show --deps all <element>` (or `oci/mercury.bst`).
+2. **Reuse upstream first**: Before adding a custom `.bst`, check if `freedesktop-sdk.bst` or `gnome-build-meta.bst` already provides it. Check upstream cache hits with `just bst artifact show --deps none <element>`.
+3. **Follow existing patterns**: Match the nearest element under `elements/{apps,auth,boot,desktop,hardware,kernel,overrides,system,virt}/`.
+4. **Register network sources**: Every element with a network source must have an entry in `updates.toml` (`group`, `follows`, or `pinned`) — `just test` enforces this. Prefer `git_repo` with a tag glob or `anitya`; only use a `[release]` table when BST cannot track it directly.
+5. **Validate**: Run `just validate` locally; build in CI.
 
 ## Invariants
 
-- **Compose vs Stack**: `kind: compose` generates layer filesystem artifacts. `kind: stack` only aggregates dependencies and outputs zero filesystem files.
-- **No Post-Install Packaging**: All runtime software must be integrated via BST elements before OCI composition.
-- **Junction Patches**: Patch junctions via `kind: patch_queue` sources. Never modify `.bst/staged-junctions/`.
-- **Source Pinning**: Pin git sources to commit SHAs or release tags. Never track mutable branches in production elements.
-- **Reproducibility**: No network calls, `$(date)`, `$(hostname)`, `whoami`, or random seeds in build commands.
-- **Directory Creation**: Run `mkdir -p` before creating links or writing files into target directories.
-- **Sandbox Shell**: freedesktop-sdk 26.08's `public-stacks/runtime-minimal.bst` ships no shell or coreutils. Any `manual` or `script` element that runs commands without a build-system stack (`buildsystem-autotools`, `buildsystem-meson`, ...) must build-depend on `build-tools/sandbox-tools.bst` at `/`, plus any other tool its commands call (`sed`, `findutils`, `kmod`). Otherwise the build fails with "Staged artifacts do not provide command 'sh'". Dependencies staged at a `location` other than `/` provide no commands.
-- **Generated Cargo Sources**: Generate crate manifests via:
-  ```bash
-  python3 files/scripts/generate_cargo_sources.py path/to/Cargo.lock
-  ```
+- **Compose vs stack**: `kind: compose` produces filesystem output; `kind: stack` only aggregates dependencies and outputs nothing.
+- **Sandbox shell**: `freedesktop-sdk` 26.08's `public-stacks/runtime-minimal.bst` ships no shell or coreutils. Any `manual` or `script` element without a `buildsystem-*` stack must build-depend on `build-tools/sandbox-tools.bst` at `/` (plus any tools it calls like `sed`, `findutils`, `kmod`).
+- **Deterministic & offline**: No network calls, `$(date)`, `$(hostname)`, `whoami`, or mutable branch refs in elements. Run `mkdir -p` before writing or linking into target directories.
+- **Junction patches**: Always use `kind: patch_queue` in `patches/` with an `Upstream-Status:` header and exit condition. Never edit `.bst/staged-junctions/`.
+- **Single arch**: `x86_64` only. Keep base SDK/GBM on baseline `x86-64` so upstream caches hit.
 
-## Common Rationalizations
+## Language rules
 
-| Rationalization | Reality |
-|---|---|
-| "I can install this package with DNF in a container step." | Mercury has no DNF or RPM database. All packages are BST elements. |
-| "A `kind: stack` element will put its files into the image layer." | Stack elements produce empty artifacts. Layers require `kind: compose`. |
-| "I'll fetch dependencies during `install-commands`." | Sandboxes lack network access during build. All sources must be declared in `sources:`. |
-| "I'll patch the staged junction file directly in `.bst/`." | Staged junction edits are wiped on cache cleans. Use `patches/` with `patch_queue`. |
+- **Rust**: Generate `kind: cargo2` blocks with `python3 files/scripts/generate_cargo_sources.py <Cargo.lock>`. Build with `cargo --frozen --offline`.
+- **Go**: Build offline with `-buildvcs=false -trimpath`.
+- **Zig**: Pin exact toolchain version and target triple. Generate sources via `files/scripts/generate_ghostty_sources.py` (for Ghostty). Unpack each archive and run `zig fetch <dir>` (not `<tarball>`, which preserves the top-level dir and fails hash checks).
+- **Binary releases**: Pin SHA256 checksums and install licenses under `%{install-root}%{datadir}/licenses/<package>/`.
 
-## Red Flags
+## Removal hygiene
 
-- `rpm-ostree`, `dnf`, `apt`, or `pip install` inside build instructions
-- Using `kind: stack` inside `elements/oci/layers/`
-- `ref:` pointing to a branch name instead of a git commit or tag
-- Using `$(date)` or `$(hostname)` in install commands
-- A `manual` or `script` element whose `/`-staged build-depends lack `build-tools/sandbox-tools.bst`
-- Adding patches without an `Upstream-Status:` header and exit condition
-
-## Verification
-
-- [ ] `just validate` passes without errors
-- [ ] `just bst show --deps all <element>` resolves cleanly
-- [ ] CI builds the affected elements
-- [ ] Touched junction patch queues apply to their pinned sources
-- [ ] Commit message follows `<type>(<scope>): <desc>` with `Assisted-by:` trailer
+1. Check reverse deps: `just bst show --deps all oci/mercury.bst | grep <element>`.
+2. Remove from `elements/deps.bst` (or `desktop/deps.bst` / `system/deps.bst`), `updates.toml`, static files in `files/`, and patches in `patches/`.
+3. Run `just validate`.
 
 ## References
 
 - [`docs/build.md`](../../../docs/build.md)
-- [`docs/patches.md`](../../../docs/patches.md)
-- [`Justfile`](../../../Justfile)
 - [`project.conf`](../../../project.conf)
+- [`updates.toml`](../../../updates.toml)
