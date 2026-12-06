@@ -353,7 +353,8 @@ clean:
 
 # ── Offline Live ISO ──────────────────────────────────────────────────
 # Build an offline UEFI live installer ISO (mercury-live.iso) from the built
-# OCI image. Requires podman, mksquashfs, xorriso, mkfs.vfat, mtools (mmd/mcopy).
+# OCI image. Runs mksquashfs/xorriso/mtools/dosfstools inside a cached Alpine
+# tools container automatically when not installed on the host.
 [group('build')]
 [doc('Build the offline UEFI live installer ISO from the exported OCI image')]
 iso output="mercury-live.iso":

@@ -293,10 +293,39 @@ class BuildIsoTests(unittest.TestCase):
     def test_preflight_lists_all_missing_tools(self):
         with patch.object(iso.shutil, "which", return_value=None):
             with self.assertRaises(ValueError) as error:
-                self.build()
+                iso.build_iso(self.image, self.output, tools="host")
         for name in ("podman", "mksquashfs", "xorriso", "mmd", "mcopy", "mkfs.vfat", "mkfs.fat"):
             self.assertIn(name, str(error.exception))
         self.assertEqual(self.commands, [])
+
+    def test_auto_mode_uses_tools_container_when_host_pack_tools_missing(self):
+        def which_podman_only(command):
+            return f"/bin/{command}" if command in {"podman", "skopeo"} else None
+
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if argv[:3] == ["podman", "image", "exists"]:
+                return subprocess.CompletedProcess(argv, 1)
+            return subprocess.CompletedProcess(argv, 0)
+
+        with patch.object(iso.shutil, "which", side_effect=which_podman_only), \
+                patch.object(iso.subprocess, "run", side_effect=fake_run):
+            result = iso.build_iso(
+                self.image, self.output, label="TEST-LIVE",
+                compression_level=9, workdir=self.workdir, tools="auto",
+            )
+        self.assertEqual(result, self.output)
+        self.assertEqual(calls[0][0], ["podman", "image", "exists", "--", iso.DEFAULT_TOOLS_IMAGE])
+        self.assertEqual(calls[1][0][:4], ["podman", "build", "-t", iso.DEFAULT_TOOLS_IMAGE])
+        self.assertIn(b"xorriso", calls[1][1]["input"])
+        self.assertEqual(calls[2][0][0], "/bin/skopeo")
+        run_cmd = calls[3][0]
+        self.assertEqual(run_cmd[:5], ["podman", "run", "--rm", "--security-opt", "label=disable"])
+        self.assertIn(f"type=image,src={self.image},dst=/mnt/root", run_cmd)
+        self.assertIn("--in-container", run_cmd)
+        self.assertIn(iso.DEFAULT_TOOLS_IMAGE, run_cmd)
 
 
 if __name__ == "__main__":
