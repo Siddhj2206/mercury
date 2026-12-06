@@ -178,7 +178,7 @@ repo = "ghostty-org/ghostty"
 pattern = 'ghostty_releases:(?P<version>[0-9.]+)/'
 endpoint = "tags?per_page=100"
 query = '[.[].name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last'
-generator = "files/scripts/generate_ghostty_sources.py"
+generator = "scripts/generate_ghostty_sources.py"
 
 ["apps/zig.bst"]
 follows = "apps/ghostty.bst"

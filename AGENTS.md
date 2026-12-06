@@ -9,7 +9,7 @@ See [ROADMAP.md](ROADMAP.md) for current priorities and architectural direction.
 - **BuildStream only**: No `dnf`, `rpm-ostree`, COPRs, Containerfile overlays, or post-build package installs. All OS changes go through `.bst` elements.
 - **Containerized `bst`**: Always run `just bst ...`, never a host `bst` binary. Run `just --list` before inventing commands.
 - **Layer element kinds**: Filesystem-producing OCI layers use `kind: compose`. `kind: stack` only aggregates dependencies and produces no files.
-- **Deterministic builds**: No network access, timestamps, hostnames, user identity, or mutable branch refs in elements. Generate Rust crate blocks with `python3 files/scripts/generate_cargo_sources.py <Cargo.lock>`.
+- **Deterministic builds**: No network access, timestamps, hostnames, user identity, or mutable branch refs in elements. Generate Rust crate blocks with `python3 scripts/generate_cargo_sources.py <Cargo.lock>`.
 - **Junction patches**: Patch junctions via `patch_queue` in `patches/`; never edit staged junction contents.
 - **Network sources**: Every `.bst` element with a network source must be registered in `updates.toml` (enforced by `just test`).
 - **CI & security**: Pin third-party GitHub Actions to full 40-char commit SHAs with an exact release comment (e.g. `# v7.0.1`). Never expose secrets or weaken Secure Boot / cosign signing.

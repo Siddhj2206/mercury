@@ -1,6 +1,4 @@
 # Recipes behind the `mercury` command.
-# Ported from neptuno; rpm-ostree calls rewritten for bootc (composefs —
-# there is no RPM database on this image).
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -8,7 +6,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --justfile {{ justfile() }} --list
 
-# Show the image, deployments, power profile and hibernate state
+# Show image status, deployments, power profile, and Secure Boot lockdown state
 info:
     jq . /usr/share/mercury/image-info.json 2>/dev/null || true
     bootc status --json 2>/dev/null | jq '.status | {booted: .booted.image.image, staged: .staged.image.image, rollback: .rollback.image.image}' 2>/dev/null || bootc status || true
@@ -16,8 +14,7 @@ info:
     echo "CanHibernate: $(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate 2>/dev/null || echo unknown)"
     echo "Lockdown: $(cat /sys/kernel/security/lockdown 2>/dev/null || echo unknown)"
 
-# Show what an update (or a rollback) would switch to: image refs and digests.
-# There is no RPM database to diff package-by-package; the image is the unit.
+# Show booted, staged, and rollback image refs and digests
 changelog:
     #!/usr/bin/bash
     bootc status --json | jq -r '
@@ -27,26 +24,36 @@ changelog:
       "rollback: \($s.rollback.image.image.image // "none")  (\($s.rollback.image.imageDigest // "?"))"
     ' 2>/dev/null || bootc status
 
-# Compare your niri and ghostty configs with the image's reference stubs
+# Upgrade the OS image and Flatpaks
+upgrade:
+    sudo bootc upgrade
+    flatpak update -y
+
+# Roll back to the previous OS deployment
+rollback:
+    sudo bootc rollback
+
+# Compare your niri and ghostty configs with the image's defaults
 config-diff:
     #!/usr/bin/bash
-    for pair in niri/config.kdl ghostty/config topgrade.toml; do
+    for pair in niri/config.kdl ghostty/config; do
         echo "== ${pair}"
         diff -u "/etc/skel/.config/${pair}" "${HOME}/.config/${pair}" || true
     done
 
-# Put the image's default config back for an app (niri, ghostty, topgrade, or all); yours is kept as <name>.bak-<time>
+# Restore the image's default config for an app (niri, ghostty, or all); yours is kept as <name>.bak-<time>
 refresh-config app:
     #!/usr/bin/bash
     set -euo pipefail
+    APP={{ quote(app) }}
     skel=/etc/skel/.config
     mapfile -t known < <(find "${skel}" -mindepth 1 -maxdepth 1 ! -type l -printf '%f\n' | sed 's/\.toml$//' | sort)
-    if [[ "{{ app }}" == all ]]; then
+    if [[ "${APP}" == all ]]; then
         apps=("${known[@]}")
-    elif printf '%s\n' "${known[@]}" | grep -qx -- "{{ app }}"; then
-        apps=("{{ app }}")
+    elif printf '%s\n' "${known[@]}" | grep -qx -- "${APP}"; then
+        apps=("${APP}")
     else
-        echo "Unknown app '{{ app }}'. Choose one of: ${known[*]} all" >&2
+        echo "Unknown app '${APP}'. Choose one of: ${known[*]} all" >&2
         exit 1
     fi
     stamp="$(date +%Y%m%d-%H%M%S)"
@@ -63,83 +70,10 @@ refresh-config app:
         echo "Restored ${name} from the image defaults"
     done
 
-# Collect a diagnostic bundle for filing an issue (hardware, image, failed
-# units, journal errors). Nothing sensitive is collected; review the tarball
-# before attaching it.
-report:
+# Verify the booted image's keyless cosign signature
+verify:
     #!/usr/bin/bash
     set -euo pipefail
-    stamp="$(date +%Y%m%d-%H%M%S)"
-    out="${HOME}/mercury-report-${stamp}"
-    mkdir -p "${out}"
-    {
-      echo '=== os-release ==='; cat /etc/os-release
-      echo; echo '=== image-info ==='; cat /usr/share/mercury/image-info.json 2>/dev/null || true
-      echo; echo '=== bootc status ==='; bootc status 2>&1 || true
-      echo; echo '=== fastfetch ==='; fastfetch --structure os:kernel:de:wm:cpu:gpu:memory:disk:battery 2>/dev/null || fastfetch 2>/dev/null || true
-      echo; echo '=== failed units ==='; systemctl --failed --no-legend 2>/dev/null || true
-      echo; echo '=== degraded? ==='; systemctl is-system-running 2>/dev/null || true
-    } > "${out}/summary.txt" 2>&1
-    journalctl -b -p err --no-pager > "${out}/journal-errors.txt" 2>&1 || true
-    journalctl -b -u greetd.service -u niri.service --no-pager > "${out}/session.txt" 2>&1 || true
-    dmesg --level=err,warn > "${out}/dmesg.txt" 2>&1 || dmesg > "${out}/dmesg.txt" 2>&1 || true
-    tar -C "${HOME}" -cf "${out}.tar.zst" --zstd "mercury-report-${stamp}"
-    echo "Report: ${out}.tar.zst"
-    if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
-        echo; head -40 "${out}/summary.txt"
-        read -r -p "File this as a GitHub issue? [y/N] " ans || ans=""
-        if [[ "${ans}" =~ ^[yY] ]]; then
-            read -r -p "Title: " title
-            # gh gist takes text files only, so upload the report's files, not
-            # the tarball. A secret gist is unlisted: the link is enough to read it.
-            gist_url="$(gh gist create --desc "mercury-report-${stamp}" "${out}"/*.txt || true)"
-            body="${gist_url:+Report: ${gist_url}}"
-            body="${body:-Report not uploaded; the reporter has ${out}.tar.zst}"
-            body+=$'\n\n```\n'; body+="$(cat "${out}/summary.txt")"; body+=$'\n```'
-            gh issue create --title "${title:-mercury report ${stamp}}" --body "${body}" --label needs-triage
-        fi
-    else
-        echo "File at https://github.com/siddhj2206/mercury/issues/new and attach it."
-    fi
-    rm -rf "${out}"
-
-# Hardware fingerprint for issue comments; shared by confirm and verify.
-[private]
-_hw-fingerprint:
-    #!/usr/bin/bash
-    {
-      echo "### Hardware fingerprint"
-      fastfetch 2>/dev/null | head -10 || true
-      echo
-      echo '```'
-      grep -E 'PRETTY_NAME|IMAGE_VERSION|IMAGE_ID' /etc/os-release 2>/dev/null
-      bootc status --json 2>/dev/null | jq -r '.status.booted.image.imageDigest // empty' | sed 's/^/digest: /'
-      echo '```'
-    }
-
-# Add a hardware fingerprint to an existing issue — same bug, different
-# hardware, no duplicate filing.
-confirm issue:
-    #!/usr/bin/bash
-    set -euo pipefail
-    just --justfile "{{ justfile() }}" _hw-fingerprint | gh issue comment "{{ issue }}" --body-file -
-    echo "Fingerprint added to issue {{ issue }}"
-
-# `mercury verify` checks the booted image's cosign signature.
-# `mercury verify <issue>` posts a works-on-latest attestation on that
-# issue after a fix ships — evidence, not vibes.
-verify issue="":
-    #!/usr/bin/bash
-    set -euo pipefail
-    if [[ -n "{{ issue }}" ]]; then
-      {
-        echo "### Verified on :latest"
-        bootc status --json 2>/dev/null | jq -r '.status.booted.image.image.image // "unknown"' | sed 's/^/image: /'
-        just --justfile "{{ justfile() }}" _hw-fingerprint
-      } | gh issue comment "{{ issue }}" --body-file -
-      echo "Verification posted to issue {{ issue }}"
-      exit 0
-    fi
     name="$(bootc status --json | jq -r '.status.booted.image.image.image' | sed 's|.*docker://||')"
     digest="$(bootc status --json | jq -r '.status.booted.image.imageDigest // .status.booted.image.image.digest')"
     repo="$(jq -r '."image-name"' /usr/share/mercury/image-info.json)"
