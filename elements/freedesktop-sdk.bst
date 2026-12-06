@@ -5,9 +5,6 @@ sources:
   url: gitlab:freedesktop-sdk/freedesktop-sdk.git
   track: freedesktop-sdk-26.08*
   ref: freedesktop-sdk-26.08.6-0-gc5c56bafc5ffd18a979e91622533d0b6bc1b9406
-# Mercury's downstream SDK patches.
-- kind: patch_queue
-  path: patches/freedesktop-sdk-mercury
 
 config:
   options:
@@ -73,10 +70,5 @@ config:
     # gnome-calendar still requires libical 3.x. Nothing in the flatpak runtimes depends
     # on it, so this can be reverted in a stable branch
     components/libical.bst: gnome-build-meta.bst:core-deps/libical3.bst
-
-    # Keep kernel selection at the junction boundary so every consumer
-    # (unsigned-modules, initramfs) resolves the same
-    # kernel and module/kernel co-versioning holds by construction.
-    components/linux.bst: kernel/linux-fdsdk.bst
 
     vm/mesa-default.bst: overrides/mesa-default.bst

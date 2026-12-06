@@ -11,8 +11,5 @@ depends:
 # Desktop session overlay: Ghostty defaults, MIME associations and session environment.
 - system/overlay-desktop.bst
 
-# User package manager (replaces the Nix story from neptuno).
-- system/nx.bst
-
 # Default Flatpak set, consumed by mercury-flatpak-preinstall.timer.
 - system/flatpaks.bst

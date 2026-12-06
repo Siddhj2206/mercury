@@ -898,9 +898,8 @@ boot-test: _ensure-bcvk
     done
     echo "==> SSH up after ~$((SECONDS - START))s"
 
-    # SSH comes up at ssh-access.target, before the boot transaction
-    # finishes (brew-setup alone holds multi-user.target for ~25s), so wait
-    # for systemd to leave "starting" before checking targets. Match the
+    # SSH comes up at ssh-access.target, before the boot transaction finishes,
+    # so wait for systemd to leave "starting" before checking targets. Match the
     # finished states explicitly: bcvk passes ssh's own warnings through on
     # stdout and its pty can end lines with CR, so a "starting\r" must not
     # count as finished.
@@ -930,16 +929,16 @@ boot-test: _ensure-bcvk
         "graphical.target:systemctl is-active graphical.target"
         "greetd:systemctl is-active greetd.service"
         "bootc:bootc status"
-        "no-zram:test ! -e /sys/block/zram0"
+        "zram:test -e /sys/block/zram0"
         "systemd-oomd:systemctl is-active systemd-oomd.service"
         "triton-greeter:pgrep -u greeter -x triton"
         "triton-session:systemctl --global is-enabled triton.service"
         "niri-defaults:niri validate --config /etc/skel/.config/niri/config.kdl"
         "niri-greeter-config:niri validate --config /etc/greetd/triton-niri.kdl"
         "triton-tools:command -v pactl rfkill curl gsettings gapplication passwd ddcutil xdg-open pkill"
-        "triton-theming:test -r /usr/share/themes/adw-gtk3/gtk-3.0/gtk.css -a -r /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css -a -x /usr/bin/qt6ct"
-        # Tools Mercury's own scripts call (mercury CLI, swapfile init).
-        "script-tools:command -v jq zstd chattr mkswap"
+        "triton-theming:test -r /usr/share/themes/adw-gtk3/gtk-3.0/gtk.css -a -r /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css"
+        # Tools Mercury's own scripts call (mercury CLI).
+        "script-tools:command -v jq zstd"
     )
 
     PASS=0
@@ -1107,11 +1106,10 @@ lint:
         echo "PASS: image selects the composefs backend"'
 
 # ── Swap audit ───────────────────────────────────────────────────────
-# Assert the image's swap architecture: zram disabled, zswap kargs present,
-# swapfile units wired. Guards against the upstream zram-generator config
-# silently winning over Mercury's override through a staging overlap.
+# Assert the image's memory architecture: zram enabled, GNOME OS zswap-generator
+# absent, and systemd-oomd policy wired on every slice except session.slice.
 [group('check')]
-[doc('Assert memory setup: zram off, zswap + swapfile, systemd-oomd policy')]
+[doc('Assert memory setup: zram on, zswap-generator off, systemd-oomd policy')]
 swap-audit:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -1124,11 +1122,8 @@ swap-audit:
         STATUS=0
         fail() { echo "FAIL: $1" >&2; STATUS=1; }
 
-        if grep -q "^\[zram" /usr/lib/systemd/zram-generator.conf 2>/dev/null; then
-            fail "/usr/lib/systemd/zram-generator.conf still defines a zram device"
-        fi
-        if compgen -G "/etc/systemd/zram-generator.conf*" > /dev/null; then
-            fail "unexpected zram-generator config under /etc"
+        if ! grep -q "^\[zram" /usr/lib/systemd/zram-generator.conf 2>/dev/null; then
+            fail "/usr/lib/systemd/zram-generator.conf does not define a zram device"
         fi
 
         # GNOME OS zswap-generator would add a loop-backed swap on the read-only root.
@@ -1136,33 +1131,6 @@ swap-audit:
             fail "GNOME OS zswap-generator still shipped"
         fi
         [ -e /usr/lib/sysctl.d/50-zswap.conf ] && fail "GNOME OS 50-zswap.conf sysctl still shipped"
-        SYSCTL=/usr/lib/sysctl.d/60-zswap.conf
-        for setting in "vm.swappiness = 100" "vm.watermark_scale_factor = 200" "vm.watermark_boost_factor = 0"; do
-            grep -qxF "$setting" "$SYSCTL" 2>/dev/null || fail "$SYSCTL missing: $setting"
-        done
-
-        KARGS=/usr/lib/bootc/kargs.d/20-zswap.toml
-        if [ ! -f "$KARGS" ]; then
-            fail "$KARGS missing"
-        else
-            grep -q "zswap.enabled=1" "$KARGS" || fail "zswap.enabled=1 karg missing"
-            # kernel 7.x removed the zswap.zpool parameter
-            grep -q "zpool" "$KARGS" && fail "dead zswap.zpool karg present"
-        fi
-
-        [ -f /usr/lib/systemd/system/var-swap-swapfile.swap ] \
-            || fail "var-swap-swapfile.swap unit missing"
-        [ -L /usr/lib/systemd/system/swap.target.wants/var-swap-swapfile.swap ] \
-            || fail "swap.target.wants/var-swap-swapfile.swap symlink missing"
-        [ -x /usr/libexec/mercury-swapfile-init ] \
-            || fail "/usr/libexec/mercury-swapfile-init missing or not executable"
-
-        # Actually run it. The container overlayfs cannot back a swapfile so it
-        # exits early, but only after sizing and the free-space arithmetic --
-        # which is where a broken coreutils invocation would surface. Presence
-        # checks alone shipped exactly such a bug once.
-        /usr/libexec/mercury-swapfile-init \
-            || fail "mercury-swapfile-init exited non-zero"
 
         # systemd-oomd: shipped, enabled, and policy on every slice but session.slice.
         SD=/usr/lib/systemd

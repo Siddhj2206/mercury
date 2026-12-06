@@ -12,16 +12,6 @@
 #                        or the junctions hook)
 #   pinned  = "<reason>" a decision someone must make before the pin can move,
 #                        never a missing updater
-#
-# How an owner is updated:
-#   (default)   `bst source track`: git_repo tag globs, anitya, cargo2 from
-#               Cargo.lock. Prefer these kinds for new elements.
-#   [release]   the source URL carries the version and no source kind can
-#               find the newest one: the updater asks GitHub or a feed for the
-#               newest release, rewrites the URL, then tracks checksums.
-#   hook        custom code in the updater (only "junctions").
-#
-# `note` appears in the pull request next to the update.
 
 [groups.routine]
 # Merged automatically once Validate and the full build + boot test pass.
@@ -29,7 +19,7 @@ automerge = true
 title = "routine"
 
 [groups.core]
-# Boot chain, auth, the compositor stack and the kernel: a person merges.
+# Boot chain, auth, and the compositor stack: a person merges.
 automerge = false
 title = "core"
 
@@ -58,16 +48,6 @@ follows = "gnome-build-meta.bst"
 follows = "gnome-build-meta.bst"
 
 # ── core ─────────────────────────────────────────────────────────────────────
-
-# The track glob holds the stable series; moving series is a manual edit.
-["kernel/linux-fdsdk.bst"]
-group = "core"
-note = "review: kernel patches and vendored FDSDK helpers"
-
-# Same git source and track pattern as the kernel, so both move together.
-["virt/hyperv-daemons.bst"]
-group = "core"
-note = "review: tools/hv from the kernel tree"
 
 ["overrides/bootc.bst"]
 group = "core"
@@ -107,25 +87,6 @@ note = "review: the oo7-portal patch still applies; smithay git crates re-pinned
 group = "core"
 note = "review: test the greeter, niri session and lock screen"
 
-["desktop/qt6ct.bst"]
-group = "core"
-note = "review: build the platform theme against Mercury's Qt"
-
-["desktop/qt6-base.bst"]
-group = "core"
-note = "review: qt6ct uses private Qt APIs"
-[ "desktop/qt6-base.bst".release ]
-feed = "https://download.qt.io/official_releases/qt/6.10/"
-feed_pattern = 'href="(?P<version>6\.10\.[0-9]+)/"'
-pattern = '(?<=[/-])(?P<version>6\.[0-9]+\.[0-9]+)(?=[/.])'
-replacement = "{version}"
-tag_pattern = '6\.[0-9]+\.[0-9]+'
-series = 2
-link = "https://www.qt.io/blog/tag/releases"
-
-["desktop/qt6-svg.bst"]
-follows = "desktop/qt6-base.bst"
-
 ["auth/pam-u2f.bst"]
 group = "core"
 [ "auth/pam-u2f.bst".release ]
@@ -146,13 +107,6 @@ pattern = '(?<=v)(?P<version>[0-9]+(?:\.[0-9]+)+)(?=/|\.tar\.xz)'
 replacement = "{version}"
 tag_pattern = 'v[0-9]+(?:\.[0-9]+)+'
 urls = 2
-
-["apps/brew.bst"]
-group = "routine"
-
-# Despite its name this is a docker source, not a release tarball.
-["apps/brew-tarball.bst"]
-group = "routine"
 
 ["apps/fastfetch.bst"]
 group = "routine"
@@ -180,65 +134,7 @@ note = "review: CLI, D-Bus, and polkit changes across major versions"
 ["virt/virtiofsd.bst"]
 group = "routine"
 
-["hardware/brlaser.bst"]
-group = "routine"
-
 ["hardware/lm-sensors.bst"]
-group = "routine"
-
-# Branch head: every update is unreleased code.
-["hardware/usbmuxd.bst"]
-group = "routine"
-note = "unreleased branch head"
-
-["diagnostics/libtracefs.bst"]
-group = "routine"
-
-["diagnostics/nethogs.bst"]
-group = "routine"
-
-["diagnostics/sysstat.bst"]
-group = "routine"
-
-["diagnostics/trace-cmd.bst"]
-group = "routine"
-
-["diagnostics/tiptop.bst"]
-group = "routine"
-note = "unreleased branch head"
-
-["diagnostics/nicstat.bst"]
-group = "routine"
-
-["input/boost.bst"]
-group = "routine"
-
-["input/ibus-rime.bst"]
-group = "routine"
-
-["input/leveldb.bst"]
-group = "routine"
-
-["input/librime.bst"]
-group = "routine"
-note = "review: librime-lua follows its branch head; keep spdlog on the commit librime's deps/spdlog submodule pins"
-
-["input/marisa-trie.bst"]
-group = "routine"
-
-["input/opencc.bst"]
-group = "routine"
-
-["input/yaml-cpp.bst"]
-group = "routine"
-
-["system/nfs-utils.bst"]
-group = "routine"
-
-["system/rpcbind.bst"]
-group = "routine"
-
-["desktop/iniparser.bst"]
 group = "routine"
 
 # Track glob 0.3.*: niri's libdisplay-info crate does not accept 0.4 yet.
@@ -274,13 +170,8 @@ generator = "files/scripts/generate_ghostty_sources.py"
 ["apps/zig.bst"]
 follows = "apps/ghostty.bst"
 
-["hardware/ifuse.bst"]
+["diagnostics/libtracefs.bst"]
 group = "routine"
-[ "hardware/ifuse.bst".release ]
-repo = "libimobiledevice/ifuse"
-pattern = 'download/(?P<version>[0-9.]+)/ifuse-[0-9.]+\.tar'
-replacement = "download/{tag}/ifuse-{version}.tar"
-tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
 
 ["diagnostics/powertop.bst"]
 group = "routine"
@@ -288,13 +179,6 @@ group = "routine"
 repo = "fenrus75/powertop"
 pattern = 'tags/(?P<version>v[0-9.]+)\.tar\.gz'
 replacement = "tags/{tag}.tar.gz"
-
-["system/nx.bst"]
-group = "routine"
-[ "system/nx.bst".release ]
-repo = "Siddhj2206/nx"
-pattern = 'download/(?P<version>v[0-9.]+)/nx-v[0-9.]+-fc45-'
-replacement = "download/{tag}/nx-{tag}-fc45-"
 
 # The font archive and its fontconfig, license, and audit files.
 ["fonts/nerd-fonts-symbols.bst"]
@@ -313,16 +197,6 @@ repo = "tealdeer-rs/tealdeer"
 pattern = 'download/(?P<version>v[0-9.]+)/'
 replacement = "download/{tag}/"
 urls = 4
-
-["virt/open-vm-tools.bst"]
-group = "routine"
-note = "review: local GCC patch still applies"
-[ "virt/open-vm-tools.bst".release ]
-repo = "vmware/open-vm-tools"
-pattern = 'download/(?P<version>stable-[0-9.]+)/open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz'
-replacement = "download/{tag}/{asset}"
-tag_pattern = 'stable-[0-9]+\.[0-9]+\.[0-9]+'
-asset = 'open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz'
 
 # ── pinned ───────────────────────────────────────────────────────────────────
 

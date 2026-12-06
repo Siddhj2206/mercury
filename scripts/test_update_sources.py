@@ -60,24 +60,10 @@ class PolicyTests(unittest.TestCase):
 
     def test_kernel_and_boot_chain_never_merge_themselves(self):
         policy = updater.load_policy()
-        for element in ("kernel/linux-fdsdk.bst", "overrides/bootc.bst", "auth/sudo-rs.bst",
+        for element in ("overrides/bootc.bst", "auth/sudo-rs.bst",
                         "gnome-build-meta.bst", "desktop/niri.bst"):
             self.assertFalse(policy.groups[policy.elements[element].group].automerge, element)
         self.assertTrue(policy.elements["boot/fedora-shim.bst"].pinned)
-
-    def test_hyperv_daemons_tracks_the_kernel_source(self):
-        # Hyper-V daemons build from the kernel's tools/hv. Sharing url, track
-        # and exclude, in the same group, moves both to the same tag each run.
-        def git_source(element):
-            text = (REPOSITORY / "elements" / element).read_text()
-            block = re.search(r"^- kind: git_repo\n((?:  [^\n]*\n)+)", text, re.MULTILINE)
-            self.assertIsNotNone(block, element)
-            return [line for line in block[1].splitlines()
-                    if not line.lstrip().startswith("#") and not line.startswith("  ref:")]
-        self.assertEqual(git_source("virt/hyperv-daemons.bst"), git_source("kernel/linux-fdsdk.bst"))
-        policy = updater.load_policy()
-        self.assertEqual(policy.elements["virt/hyperv-daemons.bst"].group,
-                         policy.elements["kernel/linux-fdsdk.bst"].group)
 
     def test_releases_match_their_elements(self):
         policy = updater.load_policy()
@@ -127,9 +113,10 @@ class SelectionTests(unittest.TestCase):
         with mock.patch.object(updater, "update_group",
                                return_value=updater.Report("routine")) as update, \
                 contextlib.redirect_stdout(io.StringIO()):
-            updater.main(["--group", "routine", "--skip", "apps/gum.bst apps/brew.bst"])
+            updater.main(["--group", "routine", "--skip", "apps/gum.bst apps/kanata.bst"])
         owners = update.call_args.args[2]
         self.assertNotIn("apps/gum.bst", owners)
+        self.assertNotIn("apps/kanata.bst", owners)
         self.assertIn("apps/fastfetch.bst", owners)
 
 
