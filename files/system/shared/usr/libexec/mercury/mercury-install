@@ -20,6 +20,7 @@ from uuid import uuid4
 LSBLK_COLUMNS = "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,RM,RO,TRAN,ROTA,MOUNTPOINT,MOUNTPOINTS,FSTYPE,LABEL,PKNAME"
 EXCLUDED_PREFIXES = ("loop", "zram", "sr", "fd", "dm-", "md", "ram")
 WIFI_DIRECTORY = Path("/etc/NetworkManager/system-connections")
+MOUNT_PARENT = Path("/run/mercury-install")
 DEFAULT_SOURCE = "oci:/run/initramfs/live/mercury-oci"
 DEFAULT_TARGET = "ghcr.io/siddhj2206/mercury:latest"
 ESP_GUID = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
@@ -312,7 +313,8 @@ def cleanup(action, *args):
 
 @contextmanager
 def work_directory():
-    path = Path(tempfile.mkdtemp(prefix="mercury-install-"))
+    MOUNT_PARENT.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = Path(tempfile.mkdtemp(prefix="mercury-install-", dir=MOUNT_PARENT))
     try:
         yield path
     finally:

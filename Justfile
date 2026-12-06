@@ -602,10 +602,10 @@ install-test $base_dir=base_dir:
     sudo losetup -d "$lo"; lo=""; rmdir "$mnt"
 
     code=""; vsrc=""
-    for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd; do
+    for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd "${HOME}/.nix-profile/share/qemu/edk2-x86_64-code.fd"; do
         [ -e "$c" ] && { code="$c"; break; }
     done
-    for v in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/edk2/ovmf/OVMF_VARS.fd /usr/share/OVMF/OVMF_VARS.fd /usr/share/edk2/x64/OVMF_VARS.4m.fd; do
+    for v in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/edk2/ovmf/OVMF_VARS.fd /usr/share/OVMF/OVMF_VARS.fd /usr/share/edk2/x64/OVMF_VARS.4m.fd "${HOME}/.nix-profile/share/qemu/edk2-i386-vars.fd"; do
         [ -e "$v" ] && { vsrc="$v"; break; }
     done
     [ -n "$code" ] && [ -n "$vsrc" ] || { echo "ERROR: OVMF firmware not found" >&2; exit 1; }
