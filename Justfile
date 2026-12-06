@@ -877,6 +877,7 @@ boot-test: _ensure-bcvk
         --name "$VM_NAME" \
         --log-dir "journal,console=${LOG_DIR}/" \
         --karg systemd.ssh_listen=22 \
+        --karg vga=791 \
         --systemd-units "$(realpath files/boot-test)" \
         "localhost/{{image_name}}:{{image_tag}}"
     # Test VM only, never the image: Mercury enables no network sshd and
