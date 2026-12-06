@@ -53,7 +53,7 @@ int main(int argc, char *argv[]) {
         if (!tab1) continue;
         *tab1 = '\0';
         const char *rel_path  = line;
-        const char *component = tab1 + 1;
+        char *component = tab1 + 1;
 
         char *tab2 = strchr(component, '\t');
         const char *interval = "weekly";

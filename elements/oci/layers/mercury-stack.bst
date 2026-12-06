@@ -26,21 +26,16 @@ public:
       - rm -fv %{bindir}/gamemoderun %{libdir}/libgamemode.so* %{libdir}/libgamemodeauto.so*
       - rm -rfv %{datadir}/licenses/freedesktop-sdk/gamemode
 
-      # Overwrite the zram-generator config from gnomeos-deps/zram-generator.bst.
-      # An element-level override loses the staging-order overlap (see
-      # .agents/skills/mercury-buildstream/SKILL.md); integration commands run after all staging,
-      # so this is the deterministic winner. No [zramN] section = no zram device.
-      - printf '# zram disabled; Mercury swaps via zswap + /var/swap/swapfile\n' > /usr/lib/systemd/zram-generator.conf
       # Drop gnomeos-deps/zswap-generator.bst. Its default swap file lives on
-      # the read-only root at /swap and would duplicate /var/swap/swapfile.
-      # The watermark sysctls it ships live in system/zswap-config.bst.
+      # the read-only root at /swap; Mercury uses upstream zram-generator.
       - rm -rf /usr/lib/systemd/system-generators/zswap-generator /usr/lib/zswap-generator /usr/lib/sysctl.d/50-zswap.conf
 
-      - rm -rfv /boot /run
+      - rm -rfv /boot /run /tmp
 
       # Required for bootc to create the image
       - mkdir /boot
       - mkdir /run
+      - mkdir -m 1777 /tmp
       - mkdir /sysroot
 
       # Remove link paths first: ln -s nests inside an existing directory.

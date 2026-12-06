@@ -1,11 +1,10 @@
 name: Build Mercury
 
-# One stream, one image. Pushes to main build, sign, boot-test, and publish
-# ghcr.io/<owner>/mercury:latest plus a dated tag. Pull requests build,
-# rechunk, and boot-test only — they never sign and never push.
-#
-# Label a same-repo PR `build` to trigger the expensive BST build; unlabeled
-# PRs run validate.yml only.
+# One stream, one image. Pushes to main build, sign, boot-test, install-test,
+# and publish ghcr.io/<owner>/mercury:latest plus a dated tag. Same-repo PRs
+# labeled `build` build (using parallel slices + writable GHCR artifact cache),
+# rechunk, lint, and boot-test — they never sign and never push the image.
+# Fork PRs are blocked from this workflow entirely.
 
 on:
   push:
@@ -46,17 +45,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # The image's slices, built in parallel on separate runners. Their
-  # Mercury-built elements are disjoint (only build-tools/sandbox-tools.bst
-  # is shared), so no slice repeats another's work, and a slice with nothing
-  # to rebuild only pulls from the cache. The slowest slice sets the wall
-  # time instead of the sum of all of them.
-  #
-  # Slices exist to fill the cache for the `build` job, so they run only
-  # where the cache is writable (main). Pull requests skip them and build
-  # everything in `build`, read-only.
+  # Build the image's disjoint slices in parallel on separate runners and push
+  # unsigned artifacts to the content-addressed GHCR cache. Runs on main,
+  # workflow_dispatch, and same-repo PRs labeled `build` (never fork PRs).
   slice:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'build') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-26.04
     # GitHub caps hosted jobs at 360 min.
     timeout-minutes: 355
@@ -68,7 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The kernel and its modules (unsigned; the image job signs).
+          # The kernel and its modules (unsigned; main signs in the image job).
           - name: kernel
             targets: oci/layers/boot.bst
           # niri, Triton, and greetd.
@@ -89,17 +85,22 @@ jobs:
         with:
           tool: just
 
-      # A BST source build needs tens of GB; reclaim the preinstalled
-      # toolchain images hosted runners ship.
-      - name: Free runner disk space
+      # Reclaim preinstalled toolchain images asynchronously so BuildStream
+      # starts pulling immediately instead of blocking ~1-2 min on `rm -rf`.
+      - name: Free runner disk space (async)
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/share/powershell /usr/lib/swift || true
-          docker image prune -af 2>/dev/null || true
-          df -h /
+          nohup sudo bash -c '
+            rm -rf /usr/share/dotnet &
+            rm -rf /usr/local/lib/android &
+            rm -rf /opt/ghc &
+            rm -rf /usr/local/share/powershell &
+            rm -rf /usr/lib/swift &
+            wait
+            docker image prune -af 2>/dev/null || true
+          ' </dev/null >/dev/null 2>&1 &
 
       # A slice that hits its budget is a checkpoint, not a failure: its
-      # progress is cached and the `build` job (or a continuation run)
+      # progress is cached and the `image` job (or a continuation run)
       # carries on from there.
       - name: Build slice
         uses: ./.github/actions/bst-build
@@ -110,13 +111,12 @@ jobs:
           registry-token: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
           log-name: buildstream-logs-${{ matrix.name }}
 
-  # Assemble the image from the slices' cached artifacts: the compose and
-  # OCI layer elements, plus anything a slice left unfinished. On pull
-  # requests (slices skipped) this builds everything, read-only.
-  build:
+  # Assemble, export, rechunk, lint, and boot-test the image on one runner so
+  # `oci/mercury.bst` never leaves the runner between build and export. On main
+  # / dispatch, switches the cache proxy to read-only before staging the Secure
+  # Boot key, runs install-test, then signs and publishes.
+  image:
     needs: slice
-    # PRs build only when a maintainer adds the `build` label (same-repo
-    # branches only — fork PRs never reach the signing/publish steps).
     if: >-
       !cancelled() && needs.slice.result != 'failure' &&
       (github.event_name != 'pull_request' ||
@@ -127,71 +127,13 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # Dispatch a continuation run when the build hits its time budget.
-      actions: write
-    env:
-      CACHE_WRITE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install just
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: just
-
-      - name: Free runner disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/share/powershell /usr/lib/swift || true
-          docker image prune -af 2>/dev/null || true
-          df -h /
-
-      - name: Build OCI image with BuildStream
-        id: bst
-        uses: ./.github/actions/bst-build
-        with:
-          targets: oci/mercury.bst
-          cache-push: ${{ env.CACHE_WRITE }}
-          registry-token: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
-          log-name: buildstream-logs-x86_64
-
-      # A cold build can need more than one job's worth of time. Each run
-      # resumes from the cache, so continue automatically a bounded number
-      # of times instead of waiting for someone to press re-run. The job
-      # still fails, so the image job never runs on an unfinished build.
-      - name: Continue the build in a new run
-        if: steps.bst.outputs.timed-out == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CURRENT: ${{ inputs.continuation || '0' }}
-        run: |
-          if [ "$CACHE_WRITE" = true ] && [ "$CURRENT" -lt 3 ]; then
-            NEXT=$((CURRENT + 1))
-            gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f continuation="$NEXT"
-            echo "::notice::Dispatched continuation ${NEXT}/3"
-          fi
-          exit 1
-
-  # Export, rechunk, lint, and boot-test the image. On pushes to main this
-  # same job continues into signing and publishing so the exported image
-  # never leaves the runner — jobs cannot share podman storage.
-  image:
-    needs: build
-    if: (!cancelled()) && needs.build.result == 'success'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 240
-    permissions:
-      contents: read
-      packages: write
+      actions: write # dispatch continuation run on timeout (main only)
       id-token: write # keyless cosign OIDC (main only)
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     env:
-      # Secure Boot signing and publish steps run only on main / dispatch,
-      # never on PR builds: the key secret is not needed there.
+      # Secure Boot signing, install-test, and publish steps run only on
+      # main / dispatch, never on PR builds.
       SIGN: ${{ github.event_name != 'pull_request' }}
     steps:
       - name: Checkout repository
@@ -204,17 +146,56 @@ jobs:
         with:
           tool: just
 
-      - name: Free runner disk space
+      # Reclaim preinstalled toolchains in the background while BuildStream
+      # assembles the image; wait for completion before export/chunkify.
+      - name: Free runner disk space (async)
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/share/powershell /usr/lib/swift || true
-          docker image prune -af 2>/dev/null || true
-          df -h /
+          nohup sudo bash -c '
+            rm -rf /usr/share/dotnet &
+            rm -rf /usr/local/lib/android &
+            rm -rf /opt/ghc &
+            rm -rf /usr/local/share/powershell &
+            rm -rf /usr/lib/swift &
+            wait
+            docker image prune -af 2>/dev/null || true
+          ' </dev/null >/dev/null 2>&1 &
+          echo $! > "${RUNNER_TEMP}/disk-cleanup.pid"
 
-      # Read-only: this job stages the Secure Boot private key, so nothing
-      # it builds may leave the runner. Its inputs come from the build job's
-      # cached artifacts.
-      - name: Start artifact cache (read-only)
+      # Assemble the unsigned image from the slices' cached artifacts.
+      # Slices already pushed every reusable package artifact to GHCR; keep
+      # cache-push off here so we don't upload ~16 GB of ephemeral oci/*
+      # assembly layers (~4.5 min saved per build).
+      - name: Build OCI image with BuildStream
+        id: bst
+        uses: ./.github/actions/bst-build
+        with:
+          targets: oci/mercury.bst
+          cache-push: 'false'
+          registry-token: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
+          budget-minutes: '270'
+          log-name: buildstream-logs-x86_64
+
+      # A cold build can need more than one job's worth of time. Each run
+      # resumes from the cache, so continue automatically a bounded number
+      # of times on main instead of waiting for someone to press re-run.
+      - name: Continue the build in a new run
+        if: steps.bst.outputs.timed-out == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ inputs.continuation || '0' }}
+        run: |
+          if [ "$SIGN" = true ] && [ "$CURRENT" -lt 3 ]; then
+            NEXT=$((CURRENT + 1))
+            gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f continuation="$NEXT"
+            echo "::notice::Dispatched continuation ${NEXT}/3"
+          fi
+          exit 1
+
+      # Read-only cache pass for Secure Boot signing: the signing key is staged
+      # locally, so nothing built here may leave the runner. Most artifacts are
+      # already in ~/.cache/buildstream from the step above.
+      - name: Start artifact cache (read-only for signing)
+        if: env.SIGN == 'true'
         env:
           CACHE_PUSH: '0'
           REGISTRY_USER: ${{ github.actor }}
@@ -222,19 +203,11 @@ jobs:
           CACHE_PROXY_STORE: ${{ runner.temp }}/cache-proxy
         run: just cache-proxy start
 
-      - name: Generate BuildStream CI config
+      - name: Generate BuildStream CI config (read-only for signing)
+        if: env.SIGN == 'true'
         uses: ./.github/actions/generate-bst-ci-config
         with:
           cache-push: 'false'
-
-      # A pull request's build job cannot write the artifact cache, so what it
-      # built never reaches this runner: build it again here (read-only, no
-      # signing key) before exporting.
-      - name: Build image (pull request)
-        if: env.SIGN != 'true'
-        env:
-          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
-        run: just bst build oci/mercury.bst
 
       # OWNER TODO: create repo secret MERCURY_SECURE_BOOT_KEY containing the
       # PEM private key from `just secure-boot-keygen`. Without it the
@@ -265,22 +238,34 @@ jobs:
           BUILD_SECURE_BOOT_SIGNING: 'true'
         run: just bst build oci/mercury.bst
 
+      - name: Remove Secure Boot signing key
+        if: always() && env.SIGN == 'true'
+        run: rm -f files/boot-keys/private/secure-boot.key
+
+      - name: Wait for async disk cleanup
+        run: |
+          if [ -f "${RUNNER_TEMP}/disk-cleanup.pid" ]; then
+            pid=$(cat "${RUNNER_TEMP}/disk-cleanup.pid")
+            while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+          fi
+          df -h /
+
+      # Export directly from the local BuildStream CAS populated above (no
+      # localhost proxy needed).
       - name: Export OCI image from BuildStream
         env:
-          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
+          BST_FLAGS: --no-interactive
           BUILD_IMAGE_NAME: ${{ env.IMAGE_NAME }}
           BUILD_SECURE_BOOT_SIGNING: ${{ env.SIGN }}
           OCI_IMAGE_REVISION: ${{ github.sha }}
         run: just export
 
-      - name: Remove Secure Boot signing key
-        if: always() && env.SIGN == 'true'
-        run: rm -f files/boot-keys/private/secure-boot.key
-
       - name: Free the BuildStream cache
         run: |
           just cache-proxy stop
-          sudo rm -rf "${HOME}/.cache/buildstream" "${RUNNER_TEMP}/cache-proxy"
+          sudo rm -rf "${HOME}/.cache/buildstream" &
+          sudo rm -rf "${RUNNER_TEMP}/cache-proxy" &
+          wait
 
       - name: Chunkify and lint image
         run: |
@@ -324,9 +309,11 @@ jobs:
           BOOT_TEST_DIAGNOSE: "1"
         run: just boot-test
 
-      # boot-test never installs; this runs `bootc install to-disk` with the
-      # image's defaults (btrfs, composefs backend) and boots the result.
+      # boot-test never installs; on main / dispatch, run `bootc install
+      # to-disk` with the image's defaults (btrfs, composefs backend) and boot
+      # the result before publishing.
       - name: Install-test image to disk and boot it
+        if: env.SIGN == 'true'
         env:
           INSTALL_TEST_TIMEOUT: "600"
         run: |

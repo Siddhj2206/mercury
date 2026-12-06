@@ -1,24 +1,16 @@
 ---
 name: mercury-desktop
-description: Package and update niri, Triton, and greetd in Mercury, or change session startup, desktop defaults, and portal integration.
-metadata:
-  context7-sources:
-    - /apache/buildstream
+description: Package and configure niri, Triton, greetd, portals, oo7, theming, and desktop session defaults in Mercury.
 ---
 
-# Mercury desktop
+# Mercury Desktop
 
-1. Read [desktop-elements.md](../../../docs/desktop-elements.md) and the
-   affected elements for the session wiring.
-2. Keep Triton's own defaults. Seed them with `triton init --root` during
-   BuildStream installation. Use Triton's shipped user unit and greeter
-   wrapper. Use Triton's palette with Adw GTK3 and qt6ct. Rebuild qt6ct
-   against Qt Base when the Qt pin changes because it uses private headers.
-3. Keep the greeter in its standalone niri compositor. Start the user's
-   shell with `niri.service` in `session.slice`. Let niri start apps in their
-   own scopes for systemd-oomd.
-4. Preserve the oo7 portal and PAM integration. Keep password and fingerprint
-   unlock in separate PAM services.
-5. Track niri, Triton, and greetd in the `core` update group. Run
-   `just validate` locally. Build and boot-test in CI. When startup changes,
-   exercise login and lock on the built image.
+Mercury's desktop stack is **niri** + **Triton** + **greetd**, wired in `elements/desktop/deps.bst` (see [`docs/desktop-elements.md`](../../../docs/desktop-elements.md)).
+
+## Invariants
+
+- **Triton defaults**: Seed defaults with `triton init --root` during BuildStream install. Use Triton's shipped user unit and greeter wrapper.
+- **Session & greeter**: Keep the greeter in its standalone niri compositor (`greetd` on VT1). Start the user shell via `niri.service` in `session.slice` so niri launches apps in their own systemd scopes for `systemd-oomd`.
+- **Auth & secrets**: Preserve `oo7` (`oo7-daemon`, `oo7-pam`, `oo7-portal`) and `gcr` ssh-agent. Keep password (`triton-lock`) and fingerprint (`fingerprint-auth`) unlock in separate PAM services.
+- **Theming**: Triton generates its palette and GTK 4 CSS (`$XDG_CONFIG_HOME/gtk-4.0`, exposed read-only to Flatpaks via `files/system/desktop/usr/share/mercury/flatpak-overrides/global`). Adw GTK3 handles native GTK 3 apps. Flatpak Qt apps theme through their own KDE/Qt Flatpak runtime + `xdg-desktop-portal`.
+- **Updates & testing**: Track `niri`, `triton`, and `greetd` in the `core` group in `updates.toml`. Run `just validate` locally and build/boot-test in CI; exercise login and lock screen when changing startup or PAM.

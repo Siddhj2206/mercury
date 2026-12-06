@@ -42,15 +42,17 @@ config:
   - find "%{install-root}" -type f -exec chmod 644 {} +
   - find "%{install-root}" -type d -exec chmod 755 {} +
   - chmod 0755 "%{install-root}/usr/bin/mercury"
-  - chmod 0755 %{install-root}/usr/libexec/mercury/{ensure-homes,flatpak-preinstall,update-notify}
+  - chmod 0755 %{install-root}/usr/libexec/mercury/{ensure-homes,flatpak-preinstall,update-notify,zram-setup}
   - chmod 0755 "%{install-root}/usr/lib/systemd/system-generators/coreos-sulogin-force-generator"
   - chmod 0440 "%{install-root}/etc/sudoers.d/mercury-bootc"
   # System enablement, mirroring neptuno build/packages/base.toml.
   - |
     sysdir="%{install-root}%{indep-libdir}/systemd/system"
-    install -d "${sysdir}/multi-user.target.wants" "${sysdir}/timers.target.wants"
+    install -d "${sysdir}/multi-user.target.wants" "${sysdir}/timers.target.wants" "${sysdir}/swap.target.wants"
     ln -sf ../mercury-ensure-homes.service \
            "${sysdir}/multi-user.target.wants/mercury-ensure-homes.service"
+    ln -sf ../mercury-zram.service \
+           "${sysdir}/swap.target.wants/mercury-zram.service"
     for timer in mercury-flatpak-preinstall mercury-flatpak-update mercury-appstream-refresh; do
       ln -sf "../${timer}.timer" "${sysdir}/timers.target.wants/${timer}.timer"
     done

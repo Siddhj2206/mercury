@@ -1,90 +1,32 @@
-# Mercury agent guide
+# Mercury
 
-Mercury is a bootc OCI desktop image (niri + Triton) assembled
-from source with BuildStream 2. It is not an RPM-based image: do not use
-`dnf`, `rpm-ostree`, COPRs, Containerfile package overlays, or post-build
-package installation. Make image changes through BST elements.
+Personal bootc OCI desktop OS (**niri** + **Triton**), built from source with BuildStream 2 on top of `gnome-build-meta` + `freedesktop-sdk`. Single `x86_64` image, one rolling `:latest` stream.
 
-Project skills live in `.agents/skills/` and are discovered by Pi and GitHub
-Copilot. Load only the skill matching the task; do not read every skill.
-Skills are named `mercury-*`; `mercury-desktop` covers the niri + Triton stack
-(there are no GNOME Shell extensions).
+See [ROADMAP.md](ROADMAP.md) for current priorities and architectural direction.
 
-## Factory model invariants
+## Non-negotiable technical invariants
 
-- **Scoped Documentation**: Correct durable, task-relevant guidance when the work reveals an error or missing constraint. Do not manufacture documentation changes for every session or expand a read-only task into writes. Preparing changes does not authorize committing or publishing them.
-- **Docs Are the Model**: Skills and documentation are evergreen operating procedures. Never append dated session logs, running issue numbers, or resolved checklists. Codify learnings as timeless architectural invariants and failure modes.
-- **Documentation Freshness**: Verify external syntax against current official documentation and cite the source when updating guidance. Direct official documentation is equally valid to Context7.
+- **BuildStream only**: No `dnf`, `rpm-ostree`, COPRs, Containerfile overlays, or post-build package installs. All OS changes go through `.bst` elements.
+- **Containerized `bst`**: Always run `just bst ...`, never a host `bst` binary. Run `just --list` before inventing commands.
+- **Layer element kinds**: Filesystem-producing OCI layers use `kind: compose`. `kind: stack` only aggregates dependencies and produces no files.
+- **Deterministic builds**: No network access, timestamps, hostnames, user identity, or mutable branch refs in elements. Generate Rust crate blocks with `python3 files/scripts/generate_cargo_sources.py <Cargo.lock>`.
+- **Junction patches**: Patch junctions via `patch_queue` in `patches/`; never edit staged junction contents.
+- **Network sources**: Every `.bst` element with a network source must be registered in `updates.toml` (enforced by `just test`).
+- **CI & security**: Pin third-party GitHub Actions to full 40-char commit SHAs with an exact release comment (e.g. `# v7.0.1`). Never expose secrets or weaken Secure Boot / cosign signing.
 
-## Sources of truth
+## Workflow
 
-1. Read the file being changed and its callers before editing it.
-2. Use the relevant `.agents/skills/` package for task-specific guidance.
-3. Treat workflows, elements, the Justfile, and tests as current truth; prose
-   that disagrees with executable configuration is stale.
-4. Verify external syntax and behavior in current official documentation before
-   changing BuildStream, bootc, GitHub Actions, cosign, or skopeo usage.
+- Work on feature branches targeting `main`. Never push directly to `main`.
+- Run `just test` for script/workflow changes and `just validate` for BST/image changes. Run full builds and VM boot tests in CI (label a PR `build` to run `build.yml` on a PR).
+- Report only checks actually run; never claim CI is green while runs are pending or failing.
+- Commits use `<type>(<scope>): <description>` with an `Assisted-by:` trailer (never `Co-authored-by:`).
+- Executable config (`.github/workflows/`, `elements/`, `Justfile`, tests) is the source of truth; fix prose when it disagrees.
 
-## Non-negotiable safety
+## Skills
 
-- Do not post GitHub comments, reviews, or edit PR bodies unless explicitly
-  asked.
-- Never expose secrets or weaken signing, provenance, or supply-chain checks.
-- Never push directly to `main`. Work on a feature branch and leave final
-  approval and merge to a human.
-- Pin third-party GitHub Actions to full commit SHAs with a version comment.
+Load only the skill matching the task from `.agents/skills/`:
 
-## Scope
-
-Single x86_64 image, one rolling `:latest` stream. **No** aarch64, no NVIDIA
-variant, no gaming variant, no stable/next promotion machinery. Do not
-reintroduce variant matrices or multi-stream release plumbing.
-
-## Development workflow
-
-- `main` is the only branch; PRs target it.
-- Run `just --list` before inventing maintenance commands. Add a Justfile
-  recipe when a repeatable repository operation has no existing entry.
-- Run `just validate` for BST or image changes. Run package builds, image
-  builds, and VM boot tests in CI.
-- Label a same-repo PR `build` to run the full CI build + boot test.
-- Before claiming completion, inspect the diff and report the checks actually
-  run. Do not claim CI is green while runs are pending or failing.
-- Commits use `<type>(<scope>): <description>` and the repo-local
-  `Assisted-by:` trailer, never `Co-authored-by:`.
-
-## Architecture invariants
-
-- BuildStream elements are the only package/build mechanism.
-- OCI filesystem-producing layers use `kind: compose`; `kind: stack` only
-  aggregates dependencies and produces no filesystem output.
-- Cargo source blocks are generated with
-  `python3 files/scripts/generate_cargo_sources.py <Cargo.lock>`.
-- Patch junctions through `patch_queue`; do not edit staged junction contents.
-- Keep install commands deterministic: no network access, timestamps, hostname,
-  user identity, or mutable branch refs.
-- `bst` runs in the pinned bst2 container — always use `just bst ...`, never
-  a host bst.
-
-## Human decision gates
-
-Stop and ask before:
-
-- architecture or new-subsystem decisions;
-- user-visible behavior changes without agreed acceptance criteria;
-- authentication, signing, secrets, or third-party supply-chain changes;
-- final PR approval or merge.
-
-## Agent skills
-
-### Issue tracker
-
-Issues live in GitHub Issues on `Siddhj2206/mercury` via `gh`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
+- `mercury-buildstream` — `.bst` elements, packaging (Rust/Go/Zig/C), junctions, patches, `updates.toml`
+- `mercury-image` — OCI layer assembly, boot/Secure Boot boundary, Chunkah, VM boot tests, local OTA
+- `mercury-desktop` — niri, Triton, greetd, portals, `oo7`, theming, session defaults
+- `mercury-ci` — GitHub Actions workflows, GHCR artifact cache proxy, signing/publishing, `mercury` CLI

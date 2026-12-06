@@ -32,9 +32,8 @@ screen uses the password-only `triton-lock` service and the separate
 ## Runtime support
 
 Triton generates its palette and GTK 4 styles. Mercury ships Adw GTK3 for
-native GTK 3 apps and qt6ct for native Qt apps. The platform theme is enabled at
-login, and Triton writes the per-user colors. Qt Base supplies Wayland
-support and Qt SVG supplies icon rendering.
+native GTK 3 apps. Flatpak Qt apps theme through their own KDE/Qt Flatpak
+runtime and `xdg-desktop-portal`.
 
 GTK 4 and libadwaita are part of the image. Mercury's default Flatpak
 override gives sandboxed apps read-only access to Triton's GTK CSS under
