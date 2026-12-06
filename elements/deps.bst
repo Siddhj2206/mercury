@@ -56,20 +56,14 @@ depends:
 
   # ── apps and CLI tools ───────────────────────────────────────────────
   - apps/ghostty.bst
-  - apps/fastfetch.bst
-  - apps/gum.bst
-  - apps/tealdeer.bst
   - apps/ydotool.bst
   - apps/kanata.bst
   - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/just.bst
   - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/wl-clipboard.bst
 
   # ── developer tools ──────────────────────────────────────────────────
-  - freedesktop-sdk.bst:components/buildstream2.bst
-  - freedesktop-sdk.bst:components/flatpak-builder.bst
   - freedesktop-sdk.bst:components/git.bst
   - freedesktop-sdk.bst:components/git-lfs.bst
-  - freedesktop-sdk.bst:components/debuginfod.bst
 
   # ── diagnostics ──────────────────────────────────────────────────────
   - diagnostics/powertop.bst

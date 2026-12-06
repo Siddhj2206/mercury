@@ -8,7 +8,7 @@ other updates go on.
 
     just update-sources --list                 # owners per group, no network
     just update-sources --group routine        # one group
-    just update-sources --element apps/gum.bst # one owner (and its followers)
+    just update-sources --element system/nx.bst # one owner (and its followers)
 """
 
 from __future__ import annotations

@@ -111,9 +111,6 @@ replacement = "{version}"
 tag_pattern = 'v[0-9]+(?:\.[0-9]+)+'
 urls = 2
 
-["apps/fastfetch.bst"]
-group = "routine"
-
 ["apps/kanata.bst"]
 group = "routine"
 
@@ -157,13 +154,6 @@ tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
 ["desktop/libdisplay-info-niri.bst"]
 group = "routine"
 
-["apps/gum.bst"]
-group = "routine"
-[ "apps/gum.bst".release ]
-repo = "charmbracelet/gum"
-pattern = 'download/(?P<version>v[0-9.]+)/gum_[0-9.]+_'
-replacement = "download/{tag}/gum_{version}_"
-
 ["apps/gtk4-layer-shell.bst"]
 group = "routine"
 [ "apps/gtk4-layer-shell.bst".release ]
@@ -203,15 +193,6 @@ group = "routine"
 repo = "ryanoasis/nerd-fonts"
 pattern = '(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)'
 replacement = "{tag}"
-urls = 4
-
-# The binary and its three shell completions.
-["apps/tealdeer.bst"]
-group = "routine"
-[ "apps/tealdeer.bst".release ]
-repo = "tealdeer-rs/tealdeer"
-pattern = 'download/(?P<version>v[0-9.]+)/'
-replacement = "download/{tag}/"
 urls = 4
 
 # ── pinned ───────────────────────────────────────────────────────────────────
