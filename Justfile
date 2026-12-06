@@ -197,6 +197,7 @@ test:
     python3 -m unittest scripts.test_ownership_metadata scripts.test_ownership_oci scripts.test_ownership_overlay scripts.test_ownership_recipes scripts.test_oci_append_layer
     python3 -m unittest scripts.test_update_sources scripts.test_update_pr
     python3 -m unittest scripts.test_libvirt_packaging scripts.test_bst_wrapper scripts.test_prune_bst_cache
+    python3 -m unittest scripts.test_mercury_install scripts.test_build_iso scripts.test_oobe
 
 # Local stand-in for Validate: the test suites plus a graph check. CI runs
 # its own steps, so register CI-facing checks in `test` or validate.yml.
@@ -343,12 +344,28 @@ push-local registry="localhost:5000":
     $SUDO_CMD podman push "$TARGET_REF"
 
 # ── Clean ─────────────────────────────────────────────────────────────
-# Remove generated artifacts (disk image, OVMF vars, build output).
+# Remove generated artifacts (disk image, ISO, OVMF vars, build output).
 [group('build')]
-[doc('Remove generated disk images, OVMF vars and build output')]
+[doc('Remove generated disk images, ISO, OVMF vars and build output')]
 clean:
-    rm -f bootable.raw .ovmf-vars.fd install-test.raw install-test-serial.log install-test-vars.fd
+    rm -f bootable.raw .ovmf-vars.fd mercury-live.iso install-test.raw install-test-luks.raw install-test-serial.log install-test-vars.fd
     rm -rf .build-out .build-ownership .build-ownership-source logs/boot-test
+
+# ── Offline Live ISO ──────────────────────────────────────────────────
+# Build an offline UEFI live installer ISO (mercury-live.iso) from a local
+# OCI image (built via `just export` or pulled from GHCR). Runs
+# mksquashfs/xorriso/mtools/dosfstools inside a cached Alpine tools container
+# automatically when not installed on the host.
+[group('build')]
+[doc('Build the offline UEFI live installer ISO from a local OCI image')]
+iso output="mercury-live.iso" image=("localhost/" + image_name + ":" + image_tag):
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if podman image exists "{{image}}" 2>/dev/null || [[ "{{image}}" != localhost/* ]]; then
+        python3 scripts/build_iso.py --no-sudo --image "{{image}}" --output "{{output}}"
+    else
+        $SUDO_CMD python3 scripts/build_iso.py --image "{{image}}" --output "{{output}}"
+    fi
 
 # -it only with a terminal: CI has none, and podman refuses -t without one.
 [group('build')]
@@ -477,53 +494,95 @@ boot-vm $base_dir=base_dir:
         -mon chardev=char0
 
 [group('vm')]
-[doc('Install the image to a disk with bootc, boot it in QEMU, check composefs + graphical.target')]
+[doc('Install the image via mercury-install (unencrypted + LUKS2), boot in QEMU, check composefs + OOBE + graphical.target')]
 install-test $base_dir=base_dir:
     #!/usr/bin/env bash
-    # The real install path: unlike boot-test (bcvk ephemeral, no install),
-    # this runs `bootc install to-disk` with the image's own defaults
-    # (filesystem, storage backend) and boots the result under UEFI. Needs
+    # The real install path: exercises mercury-install (GPT + ESP + btrfs +
+    # bootc install to-filesystem) for both unencrypted and LUKS2 installs,
+    # and boots the unencrypted disk under UEFI to verify composefs,
+    # graphical.target, and first-boot OOBE activation. Needs
     # qemu-system-x86_64, OVMF and KVM. INSTALL_TEST_TIMEOUT is in seconds.
     set -euo pipefail
     REF="{{image_name}}:{{image_tag}}"
     sudo podman image exists "$REF" || { echo "ERROR: $REF not in podman; run 'just build'" >&2; exit 1; }
     disk="${base_dir}/install-test.raw"
+    luks_disk="${base_dir}/install-test-luks.raw"
     log="${base_dir}/install-test-serial.log"
     vars="${base_dir}/install-test-vars.fd"
-    rm -f "$disk" "$log" "$vars"
+    rm -f "$disk" "$luks_disk" "$log" "$vars"
     fallocate -l 30G "$disk"
 
-    # systemd.log_target=console: PID 1 logs to the serial console; its
-    # status output stops partway through boot.
-    echo "==> Installing $REF with bootc's image defaults..."
-    if ! BUILD_IMAGE_NAME="{{image_name}}" just bootc install to-disk \
-        --via-loopback /data/install-test.raw \
-        --wipe \
-        --karg console=ttyS0 \
-        --karg ignore_loglevel \
-        --karg systemd.show_status=true \
-        --karg systemd.log_target=console \
-        --karg systemd.firstboot=no; then
-        # Show how the image's lsblk and blkid see a freshly partitioned,
-        # still-empty loop disk: that is what bootc reads partition types from.
-        echo "==> install failed; probing a scratch disk with the image's tools:" >&2
-        ls -d /run/udev/data >&2 || true
-        sudo podman run --rm --privileged -v /dev:/dev \
-            $([ -d /run/udev/data ] && echo -v /run/udev:/run/udev:ro) \
-            --entrypoint /bin/bash "$REF" -c '
-                set -x
-                ldd "$(command -v lsblk)" | grep -E "udev|blkid"
-                truncate -s 300M /tmp/probe.img
-                printf "label: gpt\n,10M,21686148-6449-6E6F-744E-656564454649\n,,4f68bce3-e8cd-4db1-96e7-fbcaf984b709\n" | sfdisk -q /tmp/probe.img
-                dev=$(losetup -f --show -P /tmp/probe.img)
-                sleep 2
-                lsblk -J -b -o NAME,PARTN,PARTTYPE,PTTYPE "$dev"
-                blkid -p -o export "${dev}p2"; echo "blkid exit=$?"
-                blkid -p -o export "$dev"; echo "blkid disk exit=$?"
-                losetup -d "$dev"
-            ' >&2 || true
+    lo=""
+    lo_luks=""
+    qpid=""
+    cleanup_install_test() {
+        [ -n "$qpid" ] && $SUDO_CMD kill "$qpid" 2>/dev/null || true
+        [ -n "$lo" ] && sudo losetup -d "$lo" 2>/dev/null || true
+        [ -n "$lo_luks" ] && sudo losetup -d "$lo_luks" 2>/dev/null || true
+        rm -f "$luks_disk"
+    }
+    trap cleanup_install_test EXIT
+
+    lo=$(sudo losetup -f --show -P "$disk")
+    echo "==> Installing $REF via mercury-install (unencrypted) to $lo..."
+    sudo podman run --rm --privileged --pid=host --ipc=host \
+        -v /dev:/dev \
+        -v /var/lib/containers:/var/lib/containers \
+        --security-opt label=type:unconfined_t \
+        "$REF" \
+        /usr/libexec/mercury/mercury-install run \
+            --disk "$lo" \
+            --allow-loop \
+            --generic-image \
+            --source-imgref "containers-storage:localhost/${REF}" \
+            --target-imgref ghcr.io/siddhj2206/mercury:latest \
+            --no-wifi-handoff \
+            --extra-karg console=ttyS0 \
+            --extra-karg ignore_loglevel \
+            --extra-karg systemd.show_status=true \
+            --extra-karg systemd.log_target=console \
+            --json
+    sudo losetup -d "$lo"; lo=""
+
+    # Verify LUKS2 whole-disk install path (formatting, cryptsetup open/close,
+    # rd.luks.name karg in BLS entry on ESP).
+    fallocate -l 30G "$luks_disk"
+    lo_luks=$(sudo losetup -f --show -P "$luks_disk")
+    echo "==> Installing $REF via mercury-install (LUKS2) to $lo_luks..."
+    passfile="$(mktemp)"
+    chmod 0600 "$passfile"
+    printf 'mercury-test-passphrase\n' > "$passfile"
+    sudo podman run --rm --privileged --pid=host --ipc=host \
+        -v /dev:/dev \
+        -v /var/lib/containers:/var/lib/containers \
+        -v "${passfile}:/run/passphrase:ro" \
+        --security-opt label=type:unconfined_t \
+        --entrypoint /bin/bash "$REF" -c '
+            exec 3</run/passphrase
+            /usr/libexec/mercury/mercury-install run \
+                --disk "'"$lo_luks"'" \
+                --allow-loop \
+                --generic-image \
+                --encrypt \
+                --passphrase-fd 3 \
+                --source-imgref "containers-storage:localhost/'"$REF"'" \
+                --target-imgref ghcr.io/siddhj2206/mercury:latest \
+                --no-wifi-handoff \
+                --json
+        '
+    rm -f "$passfile"
+    sudo podman run --rm --privileged -v /dev:/dev "$REF" cryptsetup isLuks "${lo_luks}p2"
+    esp_mnt=$(mktemp -d)
+    sudo mount -o ro "${lo_luks}p1" "$esp_mnt"
+    if ! sudo grep -rqs "rd.luks.name=" "$esp_mnt/loader/entries"; then
+        sudo umount "$esp_mnt"; rmdir "$esp_mnt"
+        echo "FAIL: LUKS2 install did not write rd.luks.name= to ESP loader entries" >&2
         exit 1
     fi
+    sudo umount "$esp_mnt"; rmdir "$esp_mnt"
+    echo "PASS: mercury-install LUKS2 volume and rd.luks.name= BLS entry verified"
+    sudo losetup -d "$lo_luks"; lo_luks=""
+    rm -f "$luks_disk"
 
     # Read every composefs object on the host before booting: fs-verity
     # turns a corrupted block into EIO, which separates install-time damage
@@ -531,16 +590,16 @@ install-test $base_dir=base_dir:
     echo "==> Verifying composefs objects on the installed disk..."
     lo=$(sudo losetup -f --show -P -r "$disk")
     mnt=$(mktemp -d)
-    if sudo mount -o ro "${lo}p3" "$mnt"; then
+    if sudo mount -o ro "${lo}p2" "$mnt"; then
         total=$(sudo find "$mnt" -path '*/composefs/objects/*' -type f | wc -l)
         bad=$(sudo find "$mnt" -path '*/composefs/objects/*' -type f -print0 \
             | sudo xargs -0 -r -n 256 cat 2>&1 >/dev/null | grep -c 'Input/output error' || true)
         echo "    ${total} objects, ${bad} unreadable"
         sudo umount "$mnt"
     else
-        echo "    could not mount ${lo}p3" >&2
+        echo "    could not mount ${lo}p2" >&2
     fi
-    sudo losetup -d "$lo"; rmdir "$mnt"
+    sudo losetup -d "$lo"; lo=""; rmdir "$mnt"
 
     code=""; vsrc=""
     for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd; do
@@ -559,7 +618,6 @@ install-test $base_dir=base_dir:
         -drive file="$disk",format=raw,if=virtio \
         -display none -serial file:"$log" -monitor none &
     qpid=$!
-    trap '$SUDO_CMD kill "$qpid" 2>/dev/null || true' EXIT
 
     deadline=$(( $(date +%s) + ${INSTALL_TEST_TIMEOUT:-600} ))
     # PID 1 logs "Startup finished ... (userspace)" once the default target is
@@ -578,11 +636,16 @@ install-test $base_dir=base_dir:
         grep -m1 "Kernel command line:" "$log" >&2 || true
         exit 1
     fi
+    if ! grep -aq "mercury-oobe-state: mode=oobe" "$log"; then
+        echo "FAIL: fresh install did not activate OOBE mode" >&2
+        tail -50 "$log" >&2
+        exit 1
+    fi
     if grep -a "fs-verity.*FILE CORRUPTED" "$log" >&2; then
         echo "FAIL: composefs objects failed fs-verity checks" >&2
         exit 1
     fi
-    echo "PASS: installed image boots to graphical.target on the composefs backend"
+    echo "PASS: installed image boots to graphical.target + OOBE on the composefs backend"
 
 # ── End to end ───────────────────────────────────────────────────────
 [group('vm')]
@@ -877,6 +940,7 @@ boot-test: _ensure-bcvk
         --name "$VM_NAME" \
         --log-dir "journal,console=${LOG_DIR}/" \
         --karg systemd.ssh_listen=22 \
+        --karg mercury.oobe=0 \
         --karg vga=791 \
         --systemd-units "$(realpath files/boot-test)" \
         "localhost/{{image_name}}:{{image_tag}}"
@@ -932,10 +996,18 @@ boot-test: _ensure-bcvk
         "bootc:bootc status"
         "zram:test -e /sys/block/zram0"
         "systemd-oomd:systemctl is-active systemd-oomd.service"
+        "systemd-homed:systemctl is-active systemd-homed.service"
         "triton-greeter:pgrep -u greeter -x triton"
         "triton-session:systemctl --global is-enabled triton.service"
         "niri-defaults:niri validate --config /etc/skel/.config/niri/config.kdl"
         "niri-greeter-config:niri validate --config /etc/greetd/triton-niri.kdl"
+        "niri-live-config:niri validate --config /usr/share/mercury/greetd/live-niri.kdl"
+        "niri-oobe-config:niri validate --config /usr/share/mercury/greetd/oobe-niri.kdl"
+        "oobe-helpers:test -x /usr/libexec/mercury/oobe-state -a -x /usr/libexec/mercury/mercury-oobe-finish -a -x /usr/bin/mercury-install"
+        "pam-homed-greetd:grep -Fq pam_systemd_home.so /etc/pam.d/greetd"
+        "pam-oo7-greetd:grep -Fq pam_oo7.so /etc/pam.d/greetd"
+        "pam-homed-lock:grep -Fq pam_systemd_home.so /etc/pam.d/triton-lock"
+        "homed-config:grep -Fq DefaultStorage=subvolume /usr/lib/systemd/homed.conf.d/10-mercury.conf"
         "triton-tools:command -v pactl rfkill curl gsettings gapplication passwd ddcutil xdg-open pkill"
         "triton-theming:test -r /usr/share/themes/adw-gtk3/gtk-3.0/gtk.css -a -r /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css"
         # Tools Mercury's own scripts call (mercury CLI).
@@ -958,6 +1030,22 @@ boot-test: _ensure-bcvk
             FAIL=$((FAIL + 1))
         fi
     done
+
+    if vm_ssh 'mercury-install list-disks --json | python3 -c "import json, sys; assert isinstance(json.load(sys.stdin)[\"disks\"], list)"' &>/dev/null; then
+        echo "  ✓ mercury-install-json"
+        PASS=$((PASS + 1))
+    else
+        echo "  ✗ mercury-install-json" >&2
+        FAIL=$((FAIL + 1))
+    fi
+
+    if vm_ssh 'NEWPASSWORD=mercury-smoke-pass homectl create --storage=directory --shell=/usr/bin/bash mercurytest && id mercurytest >/dev/null && test -f /var/lib/systemd/home/mercurytest.identity && homectl remove mercurytest' &>/dev/null; then
+        echo "  ✓ homed-lifecycle"
+        PASS=$((PASS + 1))
+    else
+        echo "  ✗ homed-lifecycle" >&2
+        FAIL=$((FAIL + 1))
+    fi
 
     echo ""
     if [ $FAIL -eq 0 ]; then

@@ -230,7 +230,7 @@ config:
 
     [default_session]
     user = "greeter"
-    command = "%{bindir}/triton-greeter-session"
+    command = "/usr/libexec/mercury/greetd-session"
     EOF
   - |
     install -Dm644 /dev/null "%{install-root}%{sysconfdir}/greetd/triton-fallback"
@@ -247,22 +247,30 @@ config:
     cat > "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-greeter.conf" <<'EOF'
     d /var/lib/greeter 0755 greeter greeter -
     EOF
-  # PAM: password via pam_unix; pam_oo7 unlocks the login keyring from the
-  # entered password (auth+session), matching the oo7 secret-service stack.
+  # PAM: support both systemd-homed and traditional /etc/passwd users.
+  # Jump-rule auth ensures pam_oo7.so always runs after a successful auth to
+  # capture PAM_AUTHTOK, and session runs pam_systemd_home -> pam_systemd ->
+  # pam_oo7 so the homed home directory and $XDG_RUNTIME_DIR exist before
+  # pam_oo7 unlocks the login keyring.
   # greetd starts the greeter and sessions with a cleared environment and
   # freedesktop-sdk's /etc/profile sets no PATH, so pam_env provides one
   # for the greeter wrapper and the session it launches.
   - |
     install -Dm644 /dev/null "%{install-root}%{sysconfdir}/pam.d/greetd"
     cat > "%{install-root}%{sysconfdir}/pam.d/greetd" <<'EOF'
+    -auth      [success=2 authtok_err=bad perm_denied=bad maxtries=bad default=ignore] pam_systemd_home.so
+    auth       [success=1 default=bad] pam_unix.so try_first_pass nullok_secure
+    auth       required   pam_deny.so
     auth       optional   pam_oo7.so
-    auth       required   pam_unix.so
+    -account   [success=done authtok_expired=bad new_authtok_reqd=bad maxtries=bad acct_expired=bad default=ignore] pam_systemd_home.so
     account    required   pam_unix.so
+    -password  sufficient pam_systemd_home.so
     password   required   pam_unix.so
     session    required   pam_env.so conffile=%{sysconfdir}/greetd/pam_env.conf readenv=0 user_readenv=0
+    -session   optional   pam_systemd_home.so
     session    required   pam_unix.so
-    session    optional   pam_oo7.so
     session    optional   pam_systemd.so
+    session    optional   pam_oo7.so
     EOF
   - |
     install -Dm644 /dev/null "%{install-root}%{sysconfdir}/greetd/pam_env.conf"
@@ -274,7 +282,10 @@ config:
   - |
     install -Dm644 /dev/null "%{install-root}%{sysconfdir}/pam.d/triton-lock"
     cat > "%{install-root}%{sysconfdir}/pam.d/triton-lock" <<'EOF'
-    auth       required   pam_unix.so
+    -auth      [success=done authtok_err=bad perm_denied=bad maxtries=bad default=ignore] pam_systemd_home.so
+    auth       sufficient pam_unix.so try_first_pass
+    auth       required   pam_deny.so
+    -account   [success=done authtok_expired=bad new_authtok_reqd=bad maxtries=bad acct_expired=bad default=ignore] pam_systemd_home.so
     account    required   pam_unix.so
     EOF
   - |

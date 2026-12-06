@@ -1,0 +1,491 @@
+#!/usr/bin/env python3
+"""Install Mercury from a live system."""
+
+import argparse
+import configparser
+from contextlib import ExitStack, contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from uuid import uuid4
+
+LSBLK_COLUMNS = "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,RM,RO,TRAN,ROTA,MOUNTPOINT,MOUNTPOINTS,FSTYPE,LABEL,PKNAME"
+EXCLUDED_PREFIXES = ("loop", "zram", "sr", "fd", "dm-", "md", "ram")
+WIFI_DIRECTORY = Path("/etc/NetworkManager/system-connections")
+DEFAULT_SOURCE = "oci:/run/initramfs/live/mercury-oci"
+DEFAULT_TARGET = "ghcr.io/siddhj2206/mercury:latest"
+ESP_GUID = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+ROOT_GUID = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709"
+
+
+class InstallError(Exception):
+    pass
+
+
+def command(*args, input_bytes=None, capture=False, check=True, quiet=False):
+    return subprocess.run(
+        args, input=input_bytes, check=check,
+        stdout=subprocess.PIPE if capture else sys.stderr,
+        stderr=subprocess.DEVNULL if quiet else None,
+    )
+
+
+def lsblk():
+    args = ("lsblk", "-J", "-b", "-o")
+    result = command(*args, LSBLK_COLUMNS, capture=True, check=False, quiet=True)
+    if result.returncode:
+        result = command(*args, LSBLK_COLUMNS.replace(",MOUNTPOINTS", ""), capture=True)
+    return json.loads(result.stdout)["blockdevices"]
+
+
+def walk_devices(devices):
+    for device in devices:
+        yield device
+        yield from walk_devices(device.get("children", []))
+
+
+def mount_source(path, selector):
+    result = command(
+        "findmnt", "-n", "-o", "SOURCE", selector, path,
+        capture=True, check=path == "/" and selector == "--mountpoint",
+    )
+    return result.stdout.decode().strip().split("[", 1)[0]
+
+
+def backing_disks(devices):
+    paths = {}
+    parents = {}
+
+    def index(items, parent=None):
+        for item in items:
+            path = os.path.realpath(item["path"])
+            paths[path] = item
+            upstream = parents.setdefault(path, set())
+            if parent:
+                upstream.add(parent)
+            if item.get("pkname"):
+                upstream.add(os.path.realpath(os.path.join("/dev", item["pkname"])))
+            index(item.get("children", []), path)
+
+    index(devices)
+    excluded = set()
+    visited = set()
+
+    def follow(source):
+        if not source.startswith("/dev/"):
+            return
+        path = os.path.realpath(source)
+        if path in visited:
+            return
+        visited.add(path)
+        device = paths.get(path, {})
+        name = device.get("name", os.path.basename(path))
+        if device.get("type") in ("disk", "loop") or name.startswith("loop"):
+            excluded.add(path)
+        if name.startswith("loop"):
+            backing_file = Path("/sys/class/block", name, "loop/backing_file")
+            try:
+                backing = backing_file.read_text().rstrip("\n")
+            except FileNotFoundError:
+                backing = ""
+            if backing:
+                follow(mount_source(backing, "--target"))
+        if path not in paths:
+            result = command("lsblk", "-n", "-o", "PKNAME", "--", path,
+                             capture=True, check=False)
+            for parent in result.stdout.decode().split():
+                follow(os.path.join("/dev", parent))
+        for parent in parents.get(path, ()):
+            follow(parent)
+
+    for mount in ("/", "/run/initramfs/live", "/sysroot"):
+        follow(mount_source(mount, "--mountpoint"))
+    return excluded
+
+
+def flag(value):
+    return value in (True, 1, "1", "true")
+
+
+def eligible(device, excluded, allow_loop=False):
+    name = device["name"]
+    loop_allowed = allow_loop and device["type"] == "loop" and re.fullmatch(r"loop[0-9]+", name)
+    whole_disk = device["type"] == "disk" and not name.startswith(EXCLUDED_PREFIXES)
+    return (
+        (whole_disk or loop_allowed)
+        and int(device.get("size") or 0) > 0
+        and not flag(device.get("ro"))
+        and os.path.realpath(device["path"]) not in excluded
+    )
+
+
+def list_disks(devices, excluded):
+    return [
+        {
+            "path": disk["path"],
+            "name": disk["name"],
+            "model": (disk.get("model") or "").strip(),
+            "serial": (disk.get("serial") or "").strip(),
+            "size_bytes": int(disk["size"]),
+            "removable": flag(disk.get("rm")),
+            "transport": disk.get("tran") or "",
+            "rotational": flag(disk.get("rota")),
+            "partitions": [
+                {"path": part["path"], "size_bytes": int(part["size"]),
+                 "fstype": part.get("fstype"), "label": part.get("label")}
+                for part in disk.get("children", []) if part["type"] == "part"
+            ],
+        }
+        for disk in devices if eligible(disk, excluded)
+    ]
+
+
+def partition_path(disk, number):
+    separator = "p" if disk[-1].isdigit() else ""
+    return f"{disk}{separator}{number}"
+
+
+def partition_script(esp_size):
+    return (
+        "label: gpt\n\n"
+        f'size={esp_size}M, type={ESP_GUID}, name="MERCURY_ESP"\n'
+        f'type={ROOT_GUID}, name="mercury-root"\n'
+    ).encode()
+
+
+def is_block_device(path):
+    try:
+        return stat.S_ISBLK(os.stat(path).st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def validate_disk(disk, allow_loop, esp_size):
+    if not disk.startswith("/dev/") or not is_block_device(disk):
+        raise InstallError(f"{disk} is not a block device under /dev")
+    devices = lsblk()
+    excluded = backing_disks(devices)
+    target = next((device for device in devices if os.path.realpath(device["path"]) == disk), None)
+    if target is None or not eligible(target, excluded, allow_loop):
+        raise InstallError(f"{disk} is not an eligible whole disk")
+    for device in walk_devices([target]):
+        if device.get("mountpoint") or any(device.get("mountpoints") or []):
+            raise InstallError(f"{device['path']} is currently in use by a mount or swap")
+    if int(target["size"]) <= esp_size * 1024 ** 2:
+        raise InstallError(f"{disk} has insufficient space for a {esp_size} MiB ESP and root partition")
+    return target["type"] == "loop"
+
+
+@contextmanager
+def lock_disk(disk):
+    # Keep installer locks separate from the block-device locks used by udev.
+    locks = Path("/run/mercury-install")
+    locks.mkdir(mode=0o700, exist_ok=True)
+    device = os.stat(disk).st_rdev
+    with (locks / f"{os.major(device)}:{os.minor(device)}").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise InstallError(f"{disk} is locked by another process") from exc
+        yield
+
+
+def read_passphrase(fd):
+    try:
+        with os.fdopen(fd, "rb", closefd=fd not in (1, 2)) as stream:
+            value = stream.read()
+    except (OSError, ValueError) as exc:
+        raise InstallError("could not read the passphrase fd") from exc
+    if value.endswith(b"\r\n"):
+        value = value[:-2]
+    elif value.endswith(b"\n"):
+        value = value[:-1]
+    if not value:
+        raise InstallError("passphrase must not be empty")
+    return value
+
+
+def valid_hostname(name):
+    return 0 < len(name) <= 253 and all(
+        re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+        for label in name.split(".")
+    )
+
+
+def validate_options(args):
+    if os.geteuid() != 0:
+        raise InstallError("installation requires root")
+    if args.encrypt != (args.passphrase_fd is not None):
+        raise InstallError("--encrypt and --passphrase-fd must be used together")
+    if args.hostname is not None and not valid_hostname(args.hostname):
+        raise InstallError("invalid RFC 1123 hostname")
+    if args.esp_size_mib < 512:
+        raise InstallError("ESP size must be at least 512 MiB")
+    transport, _, source = args.source_imgref.partition(":")
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", transport) or not source.strip():
+        raise InstallError("source image reference must include a transport and image")
+    if not args.target_imgref.strip():
+        raise InstallError("target image reference must not be empty")
+    if transport == "oci":
+        layout = Path(source)
+        if not (layout / "oci-layout").is_file():
+            layout = Path(source.rsplit(":", 1)[0])
+        if not (layout / "oci-layout").is_file() or not (layout / "index.json").is_file():
+            raise InstallError(f"source OCI image layout is missing or incomplete: {source}")
+    tools = ["lsblk", "findmnt", "wipefs", "sfdisk", "partprobe", "mkfs.vfat",
+             "mkfs.btrfs", "blkid", "mount", "umount", "bootc", "sync"]
+    if args.encrypt:
+        tools.append("cryptsetup")
+    if missing := [tool for tool in tools if not shutil.which(tool)]:
+        raise InstallError(f"required tools missing: {', '.join(missing)}")
+
+
+def partition_disk(disk, esp_size, is_loop, parts):
+    command("wipefs", "-a", disk)
+    command("sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk,
+            input_bytes=partition_script(esp_size))
+    command("partprobe", disk, check=not is_loop)
+    if shutil.which("partx"):
+        command("partx", "-u", disk, check=False)
+    if shutil.which("udevadm") and Path("/run/udev/control").exists():
+        command("udevadm", "settle", check=False)
+    deadline = time.monotonic() + 10
+    while not all(is_block_device(part) for part in parts):
+        if time.monotonic() >= deadline:
+            raise InstallError(f"partition devices did not appear on {disk}")
+        time.sleep(0.1)
+
+
+def identifier(*args):
+    value = command(*args, capture=True).stdout.decode().strip()
+    if not value:
+        raise InstallError(f"{args[0]} returned an empty UUID")
+    return value
+
+
+def wifi_profiles():
+    profiles = {}
+    for path in sorted(WIFI_DIRECTORY.glob("*.nmconnection")):
+        data = path.read_bytes()
+        config = configparser.ConfigParser(interpolation=None, default_section="")
+        config.optionxform = str
+        try:
+            config.read_string(data.decode())
+        except (UnicodeError, configparser.Error):
+            continue
+        if config.has_section("connection") and config["connection"].get("type") == "wifi":
+            profiles[path.name] = data
+    return profiles
+
+
+def write_config(path, data, mode):
+    # Replace atomically so credentials are never written into an existing file.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            os.fchmod(stream.fileno(), mode)
+            os.fchown(stream.fileno(), 0, 0)
+            stream.write(data)
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def cleanup(action, *args):
+    preserving_error = sys.exc_info()[0] is not None
+    try:
+        action(*args)
+    except (OSError, subprocess.SubprocessError) as exc:
+        if not preserving_error:
+            raise
+        print(f"Cleanup failed: {exc}", file=sys.stderr)
+
+
+@contextmanager
+def work_directory():
+    path = Path(tempfile.mkdtemp(prefix="mercury-install-"))
+    try:
+        yield path
+    finally:
+        # A failed unmount must never lead to recursively deleting the deployment.
+        cleanup(path.rmdir)
+
+
+@contextmanager
+def mounted(target, *args, recursive=False):
+    ready = False
+    try:
+        command(*args, str(target))
+        ready = True
+        yield
+    finally:
+        if ready or os.path.ismount(target):
+            options = ("-R",) if recursive else ()
+            cleanup(command, "umount", *options, str(target))
+
+
+def configure(mnt, hostname, no_wifi_handoff):
+    profiles = {} if no_wifi_handoff else wifi_profiles()
+    if not profiles and hostname is None:
+        return 0
+    with work_directory() as deploy:
+        with mounted(deploy, "bootc", "install", "mount", "--sysroot", str(mnt),
+                     "--latest", recursive=True):
+            if profiles:
+                destination = deploy / "etc/NetworkManager/system-connections"
+                destination.mkdir(parents=True, exist_ok=True, mode=0o700)
+                for name, data in profiles.items():
+                    write_config(destination / name, data, 0o600)
+            if hostname is not None:
+                write_config(deploy / "etc/hostname", (hostname + "\n").encode(), 0o644)
+    return len(profiles)
+
+
+def install(args, stage):
+    stage("validate", 5, "Checking the target disk and installation tools")
+    validate_options(args)
+    disk = os.path.realpath(args.disk)
+    # Validate before opening the device, then refresh mount and device state
+    # under the lock before the first write.
+    validate_disk(disk, args.allow_loop, args.esp_size_mib)
+    passphrase = read_passphrase(args.passphrase_fd) if args.encrypt else None
+    esp, root = (partition_path(disk, number) for number in (1, 2))
+    luks_uuid = None
+    root_block = root
+    with lock_disk(disk), ExitStack() as resources:
+        is_loop = validate_disk(disk, args.allow_loop, args.esp_size_mib)
+        stage("partition", 15, f"Partitioning {disk}")
+        partition_disk(disk, args.esp_size_mib, is_loop, (esp, root))
+
+        if args.encrypt:
+            stage("encrypt", 25, "Setting up LUKS2 encryption")
+            command("cryptsetup", "luksFormat", "--type", "luks2", "--pbkdf", "argon2id",
+                    "--batch-mode", "--key-file", "-", root, input_bytes=passphrase)
+            luks_uuid = identifier("cryptsetup", "luksUUID", root)
+            mapper = f"mercury-install-root-{uuid4().hex}"
+            root_block = f"/dev/mapper/{mapper}"
+            try:
+                command("cryptsetup", "open", "--allow-discards", "--key-file", "-", root,
+                        mapper, input_bytes=passphrase)
+            except BaseException:
+                if is_block_device(root_block):
+                    cleanup(command, "cryptsetup", "close", mapper)
+                raise
+            resources.callback(cleanup, command, "cryptsetup", "close", mapper)
+            del passphrase
+
+        stage("format", 35, "Formatting the EFI and root filesystems")
+        command("mkfs.vfat", "-F", "32", "-n", "MERCURY_ESP", esp)
+        command("mkfs.btrfs", "-f", "-L", "mercury-root", root_block)
+        root_uuid = identifier("blkid", "-s", "UUID", "-o", "value", root_block)
+
+        stage("mount", 45, "Mounting the target filesystems")
+        mnt = resources.enter_context(work_directory())
+        resources.enter_context(mounted(mnt, "mount", "-t", "btrfs", "-o", "compress=zstd:1", root_block))
+        efi = mnt / "boot/efi"
+        efi.mkdir(parents=True, exist_ok=True)
+        resources.enter_context(mounted(efi, "mount", "-t", "vfat", esp))
+
+        stage("install", 50, "Installing the Mercury image")
+        bootc = [
+            "bootc", "install", "to-filesystem", "--source-imgref", args.source_imgref,
+            "--target-imgref", args.target_imgref, "--bootloader", "systemd",
+            "--skip-fetch-check", "--skip-finalize", "--karg", "systemd.firstboot=no",
+        ]
+        if args.generic_image:
+            bootc.append("--generic-image")
+        if luks_uuid:
+            bootc.extend(("--karg", f"rd.luks.name={luks_uuid}=mercury-root",
+                          "--karg", f"rd.luks.options={luks_uuid}=discard"))
+        for karg in args.extra_karg:
+            bootc.extend(("--karg", karg))
+        command(*bootc, str(mnt))
+
+        stage("configure", 88, "Applying settings to the installed system")
+        copied = configure(mnt, args.hostname, args.no_wifi_handoff)
+        stage("finalize", 95, "Syncing and unmounting the installed system")
+        command("sync")
+
+    return {
+        "event": "complete", "percent": 100, "disk": disk, "encrypted": args.encrypt,
+        "esp_part": esp, "root_part": root, "luks_uuid": luks_uuid, "root_uuid": root_uuid,
+        "target_imgref": args.target_imgref, "wifi_profiles_copied": copied,
+    }
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    subcommands = parser.add_subparsers(dest="subcommand", required=True)
+    disks = subcommands.add_parser("list-disks")
+    disks.add_argument("--json", action="store_true")
+    run = subcommands.add_parser("run")
+    run.add_argument("--disk", required=True)
+    run.add_argument("--encrypt", action="store_true")
+    run.add_argument("--passphrase-fd", type=int)
+    run.add_argument("--source-imgref", default=DEFAULT_SOURCE)
+    run.add_argument("--target-imgref", default=DEFAULT_TARGET)
+    run.add_argument("--hostname")
+    run.add_argument("--esp-size-mib", type=int, default=2048)
+    run.add_argument("--extra-karg", action="append", default=[])
+    run.add_argument("--no-wifi-handoff", action="store_true")
+    run.add_argument("--allow-loop", action="store_true")
+    run.add_argument("--generic-image", action="store_true")
+    run.add_argument("--json", action="store_true")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    current_stage = "list-disks"
+
+    def emit(event):
+        print(json.dumps(event), flush=True)
+
+    def stage(name, percent, message):
+        nonlocal current_stage
+        current_stage = name
+        if args.json:
+            emit({"event": "stage", "stage": name, "percent": percent, "message": message})
+        else:
+            print(f"{percent:3}%  {message}", flush=True)
+
+    try:
+        if args.subcommand == "list-disks":
+            devices = lsblk()
+            disks = list_disks(devices, backing_disks(devices))
+            if args.json:
+                emit({"disks": disks})
+            else:
+                print(f"{'DISK':<22} {'SIZE (GiB)':>10}  {'TRANSPORT':<10} MODEL")
+                for disk in disks:
+                    print(f"{disk['path']:<22} {disk['size_bytes'] / 1024**3:10.1f}  "
+                          f"{disk['transport']:<10} {disk['model']}")
+        else:
+            result = install(args, stage)
+            if args.json:
+                emit(result)
+            else:
+                print(f"Mercury installed on {result['disk']}.")
+    except BrokenPipeError:
+        return 0
+    except (InstallError, OSError, subprocess.SubprocessError, ValueError, KeyboardInterrupt) as exc:
+        message = str(exc) if not isinstance(exc, KeyboardInterrupt) else "Installation interrupted"
+        if args.json:
+            emit({"event": "error", "stage": current_stage, "message": message})
+        else:
+            print(message, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
