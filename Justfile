@@ -1004,6 +1004,10 @@ boot-test: _ensure-bcvk
         "niri-live-config:niri validate --config /usr/share/mercury/greetd/live-niri.kdl"
         "niri-oobe-config:niri validate --config /usr/share/mercury/greetd/oobe-niri.kdl"
         "oobe-helpers:test -x /usr/libexec/mercury/oobe-state -a -x /usr/libexec/mercury/mercury-oobe-finish -a -x /usr/bin/mercury-install"
+        "pam-homed-greetd:grep -Fq pam_systemd_home.so /etc/pam.d/greetd"
+        "pam-oo7-greetd:grep -Fq pam_oo7.so /etc/pam.d/greetd"
+        "pam-homed-lock:grep -Fq pam_systemd_home.so /etc/pam.d/triton-lock"
+        "homed-config:grep -Fq DefaultStorage=subvolume /usr/lib/systemd/homed.conf.d/10-mercury.conf"
         "triton-tools:command -v pactl rfkill curl gsettings gapplication passwd ddcutil xdg-open pkill"
         "triton-theming:test -r /usr/share/themes/adw-gtk3/gtk-3.0/gtk.css -a -r /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css"
         # Tools Mercury's own scripts call (mercury CLI).
@@ -1027,22 +1031,19 @@ boot-test: _ensure-bcvk
         fi
     done
 
-    if vm_ssh bash -s <<'EOF'; then
-    set -euo pipefail
-    mercury-install list-disks --json | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin)["disks"], list)'
-    grep -q 'pam_systemd_home\.so' /etc/pam.d/greetd
-    grep -q 'pam_oo7\.so' /etc/pam.d/greetd
-    grep -q 'pam_systemd_home\.so' /etc/pam.d/triton-lock
-    grep -q 'DefaultStorage=subvolume' /usr/lib/systemd/homed.conf.d/10-mercury.conf
-    NEWPASSWORD=mercury-smoke-pass homectl create --storage=directory --shell=/usr/bin/bash mercurytest
-    id mercurytest >/dev/null
-    test -f /var/lib/systemd/home/mercurytest.identity
-    homectl remove mercurytest
-    EOF
-        echo "  ✓ installer-homed-oobe"
+    if vm_ssh 'mercury-install list-disks --json | python3 -c "import json, sys; assert isinstance(json.load(sys.stdin)[\"disks\"], list)"' &>/dev/null; then
+        echo "  ✓ mercury-install-json"
         PASS=$((PASS + 1))
     else
-        echo "  ✗ installer-homed-oobe" >&2
+        echo "  ✗ mercury-install-json" >&2
+        FAIL=$((FAIL + 1))
+    fi
+
+    if vm_ssh 'NEWPASSWORD=mercury-smoke-pass homectl create --storage=directory --shell=/usr/bin/bash mercurytest && id mercurytest >/dev/null && test -f /var/lib/systemd/home/mercurytest.identity && homectl remove mercurytest' &>/dev/null; then
+        echo "  ✓ homed-lifecycle"
+        PASS=$((PASS + 1))
+    else
+        echo "  ✗ homed-lifecycle" >&2
         FAIL=$((FAIL + 1))
     fi
 
