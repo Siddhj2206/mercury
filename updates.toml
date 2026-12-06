@@ -87,6 +87,9 @@ note = "review: the oo7-portal patch still applies; smithay git crates re-pinned
 group = "core"
 note = "review: test the greeter, niri session and lock screen"
 
+["system/nx.bst"]
+group = "routine"
+
 ["auth/pam-u2f.bst"]
 group = "core"
 [ "auth/pam-u2f.bst".release ]
@@ -107,9 +110,6 @@ pattern = '(?<=v)(?P<version>[0-9]+(?:\.[0-9]+)+)(?=/|\.tar\.xz)'
 replacement = "{version}"
 tag_pattern = 'v[0-9]+(?:\.[0-9]+)+'
 urls = 2
-
-["apps/fastfetch.bst"]
-group = "routine"
 
 ["apps/kanata.bst"]
 group = "routine"
@@ -154,13 +154,6 @@ tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
 ["desktop/libdisplay-info-niri.bst"]
 group = "routine"
 
-["apps/gum.bst"]
-group = "routine"
-[ "apps/gum.bst".release ]
-repo = "charmbracelet/gum"
-pattern = 'download/(?P<version>v[0-9.]+)/gum_[0-9.]+_'
-replacement = "download/{tag}/gum_{version}_"
-
 ["apps/gtk4-layer-shell.bst"]
 group = "routine"
 [ "apps/gtk4-layer-shell.bst".release ]
@@ -178,7 +171,7 @@ repo = "ghostty-org/ghostty"
 pattern = 'ghostty_releases:(?P<version>[0-9.]+)/'
 endpoint = "tags?per_page=100"
 query = '[.[].name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last'
-generator = "files/scripts/generate_ghostty_sources.py"
+generator = "scripts/generate_ghostty_sources.py"
 
 ["apps/zig.bst"]
 follows = "apps/ghostty.bst"
@@ -200,15 +193,6 @@ group = "routine"
 repo = "ryanoasis/nerd-fonts"
 pattern = '(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)'
 replacement = "{tag}"
-urls = 4
-
-# The binary and its three shell completions.
-["apps/tealdeer.bst"]
-group = "routine"
-[ "apps/tealdeer.bst".release ]
-repo = "tealdeer-rs/tealdeer"
-pattern = 'download/(?P<version>v[0-9.]+)/'
-replacement = "download/{tag}/"
 urls = 4
 
 # ── pinned ───────────────────────────────────────────────────────────────────

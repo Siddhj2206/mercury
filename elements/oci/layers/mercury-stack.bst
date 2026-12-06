@@ -30,19 +30,20 @@ public:
       # the read-only root at /swap; Mercury uses upstream zram-generator.
       - rm -rf /usr/lib/systemd/system-generators/zswap-generator /usr/lib/zswap-generator /usr/lib/sysctl.d/50-zswap.conf
 
-      - rm -rfv /boot /run /tmp
+      - rm -rfv /boot /run
+      - mkdir -p /tmp && rm -rfv /tmp/* /tmp/.[!.]* /tmp/..?*
 
       # Required for bootc to create the image
       - mkdir /boot
       - mkdir /run
-      - mkdir -m 1777 /tmp
+      - chmod 1777 /tmp
       - mkdir /sysroot
 
       # Remove link paths first: ln -s nests inside an existing directory.
-      - rm -rfv /home /root /opt /mnt /srv /var /ostree /usr/lib/ostree/prepare-root.conf /usr/local
+      - rm -rfv /home /root /nix /opt /mnt /srv /var /ostree /usr/lib/ostree/prepare-root.conf /usr/local
       # Mount points for bind mounts
-      - mkdir /home /root /snap
-      - mkdir -p /var/home /var/roothome /var/opt /var/mnt /var/srv /var/tmp
+      - mkdir /home /root /nix
+      - mkdir -p /var/home /var/roothome /var/nix/store /var/opt /var/mnt /var/srv /var/tmp
       # Relative targets: bootc container lint rejects absolute ones.
       - ln -sT var/opt /opt
       - ln -sT var/mnt /mnt

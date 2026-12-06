@@ -1,5 +1,6 @@
 # Ignore Python local cache across repo
 **/__pycache__/
+.ruff_cache/
 
 # Ignore BuildStream local state
 .bst

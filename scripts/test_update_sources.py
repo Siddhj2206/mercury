@@ -113,11 +113,11 @@ class SelectionTests(unittest.TestCase):
         with mock.patch.object(updater, "update_group",
                                return_value=updater.Report("routine")) as update, \
                 contextlib.redirect_stdout(io.StringIO()):
-            updater.main(["--group", "routine", "--skip", "apps/gum.bst apps/kanata.bst"])
+            updater.main(["--group", "routine", "--skip", "apps/ydotool.bst apps/kanata.bst"])
         owners = update.call_args.args[2]
-        self.assertNotIn("apps/gum.bst", owners)
+        self.assertNotIn("apps/ydotool.bst", owners)
         self.assertNotIn("apps/kanata.bst", owners)
-        self.assertIn("apps/fastfetch.bst", owners)
+        self.assertIn("system/nx.bst", owners)
 
 
 class PinTests(unittest.TestCase):

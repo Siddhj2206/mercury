@@ -25,9 +25,9 @@ Mercury builds its bootc desktop image from source with BuildStream 2 (`just bst
 
 ## Language rules
 
-- **Rust**: Generate `kind: cargo2` blocks with `python3 files/scripts/generate_cargo_sources.py <Cargo.lock>`. Build with `cargo --frozen --offline`.
+- **Rust**: Generate `kind: cargo2` blocks with `python3 scripts/generate_cargo_sources.py <Cargo.lock>`. Build with `cargo --frozen --offline`.
 - **Go**: Build offline with `-buildvcs=false -trimpath`.
-- **Zig**: Pin exact toolchain version and target triple. Generate sources via `files/scripts/generate_ghostty_sources.py` (for Ghostty). Unpack each archive and run `zig fetch <dir>` (not `<tarball>`, which preserves the top-level dir and fails hash checks).
+- **Zig**: Pin exact toolchain version and target triple. Generate sources via `scripts/generate_ghostty_sources.py` (for Ghostty). Unpack each archive and run `zig fetch <dir>` (not `<tarball>`, which preserves the top-level dir and fails hash checks).
 - **Binary releases**: Pin SHA256 checksums and install licenses under `%{install-root}%{datadir}/licenses/<package>/`.
 
 ## Removal hygiene
