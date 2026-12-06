@@ -6,7 +6,7 @@
 
 # Mercury
 
-A personal bootc OCI desktop: **niri** + **DankMaterialShell**, assembled
+A personal bootc OCI desktop: **niri** + **Triton**, assembled
 entirely from source with [BuildStream 2](https://buildstream.build/) on a
 GNOME-OS-style base (gnome-build-meta + freedesktop-sdk).
 
@@ -19,7 +19,7 @@ to the dakota maintainers.
 
 ## What it is
 
-- niri scrollable-tiling Wayland compositor with DankMaterialShell on top
+- niri scrollable-tiling Wayland compositor with the Triton desktop shell. [Triton](https://github.com/Siddhj2206/triton)
 - System libraries and toolchain from freedesktop-sdk, desktop stack from
   gnome-build-meta — no RPMs, no Containerfile, no dnf
 - Baseline x86-64 builds that reuse GNOME OS and freedesktop-sdk artifacts

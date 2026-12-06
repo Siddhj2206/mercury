@@ -19,7 +19,7 @@ Package software as BuildStream elements. Mercury builds natively from source an
 
 ## When NOT to Use
 
-- Desktop session stack (niri, DMS, Qt6, greetd, quickshell) → load `mercury-desktop`
+- Desktop session stack (niri, Triton, greetd) → load `mercury-desktop`
 - Host Homebrew integration → load `mercury-workstation`
 - Layer composition in `elements/oci/layers/` → load `mercury-image`
 - `mercury` user commands → load `mercury-cli`
@@ -35,16 +35,13 @@ Package software as BuildStream elements. Mercury builds natively from source an
    python3 files/scripts/generate_cargo_sources.py path/to/Cargo.lock
    ```
 6. **Register for Updates**: Prefer a source kind BuildStream tracks by itself: `git_repo` with a `track:` tag glob, or `anitya` (`project-id` from release-monitoring.org and a `{version}` URL template) for a release tarball. Then add the element to `updates.toml`: under a `group` (`routine` merges itself after the boot test; `core` for boot chain, auth, compositor, shell and Qt), with a `[release]` table only for what a source kind cannot express (several assets per release, asset names with a build number, a `series` to stay on, a version `feed` outside release-monitoring.org), or as `follows` when the pin must equal another element's. Keep the version only in source URLs and keys the updater rewrites (`url`, `filename`, a named variable), never in install commands. `pinned` is for a decision that blocks updates, not a missing updater. `scripts/test_update_sources.py` fails on any element with a network source that is missing from `updates.toml`.
-7. **Validate and Build**:
-   ```bash
-   just validate
-   just bst build mercury/<name>.bst
-   ```
+7. **Validate and Build**: Run `just validate` locally and build the package
+   in CI.
 8. **Inspect Output**: Check installed paths and permissions inside the artifact before expanding layer filters.
 
 ## Language Invariants
 
-- **Go**: Use `go build` with flags ensuring deterministic, offline compilation (`-buildvcs=false`, `-trimpath`). Do not run `go get` or `go install` across the network. Note: the desktop stack's Go binaries (`dms`, `dgop`, `dsearch`, `dms-greeter`) are an accepted exception — they ship upstream's signed release binaries because there is no `go_module` source generator; see `docs/desktop-elements.md`.
+- **Go**: Use `go build` with flags ensuring deterministic, offline compilation (`-buildvcs=false`, `-trimpath`). Do not run `go get` or `go install` across the network.
 - **Rust**: Never hand-craft crate lists. Always use `files/scripts/generate_cargo_sources.py` from `Cargo.lock` to generate `kind: cargo2` source blocks. Build with `cargo --frozen --offline`.
 - **Zig**: Pin the exact toolchain version; specify the target triple explicitly. Generate dependency sources from upstream's lock data (Ghostty: `files/scripts/generate_ghostty_sources.py`), never by hand. Populate the package cache by unpacking each archive and running `zig fetch <directory>`: `zig fetch <local tarball>` caches it without stripping the top-level directory, and the package then fails its hash check at build time. Never ignore a failed `zig fetch`.
 - **C/Meson/Autotools**: Inherit build dependencies from junctions (`freedesktop-sdk.bst:components/...`). Do not install unpinned dependencies.
@@ -77,7 +74,7 @@ When deleting a package:
 ## Verification
 
 - [ ] `just validate` passes
-- [ ] Element builds cleanly via `just bst build mercury/<name>.bst`
+- [ ] CI builds the element
 - [ ] No network access is attempted during sandbox compilation
 - [ ] Installed binaries, configs, and licenses land in standard `/usr` hierarchy
 - [ ] Element is added to `elements/deps.bst`

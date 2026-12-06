@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Mercury is a single-maintainer image: one x86_64 `:latest` stream, no variants. Specific
-        proposals with a clear finish line move fastest. If it belongs upstream (niri, DMS,
+        proposals with a clear finish line move fastest. If it belongs upstream (niri, Triton,
         freedesktop-sdk, gnome-build-meta, bootc), file it there instead.
 
   - type: textarea
@@ -31,7 +31,7 @@ body:
     attributes:
       label: "Affected area"
       options:
-        - "niri / DMS / desktop"
+        - "niri / Triton / desktop"
         - "bootc / image updates"
         - "mercury command"
         - "flatpak / apps"
