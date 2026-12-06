@@ -8,7 +8,7 @@ with this page.
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `validate.yml` | PRs and pushes to `main`, merge queue | Script checks, patch drift, BST element graph, zizmor workflow lint |
-| `build.yml` | Relevant pushes to `main`, `build`-labeled same-repo PRs, manual, self-dispatched continuations | Parallel BST slice builds (main) → BST image build → export → chunkify → lint → boot test; on main also Secure-Boot sign, push `:sha`, keyless cosign sign+verify, tag `:latest` and `:VERSION.DATE`, then attest an SPDX SBOM (`just sbom`) to the digest |
+| `build.yml` | Relevant pushes to `main`, `build`-labeled same-repo PRs, manual, self-dispatched continuations | Parallel BST slice builds (`slice`) → single `image` job (BST assemble → export → chunkify → lint → boot test; on `main` also read-only Secure-Boot sign, install-test, push `:sha`, keyless cosign sign+verify, tag `:latest` and `:VERSION.DATE`) → `sbom` attestation |
 | `update-sources.yml` | Daily schedule, manual | Updates `.bst` source pins per group in `updates.toml`; one PR per group |
 | `update-automerge.yml` | `Build Mercury` completes | Merges `automerge`-labeled update PRs after Validate and the boot-tested build pass on their head commit |
 | `build-health.yml` | Daily schedule, manual | Opens an issue when main stops publishing; closes it once main builds again |
@@ -72,36 +72,39 @@ tagged by the SHA-256 of the artifact's Remote Asset URI.
 - **Lazy pulls.** Nothing is restored up front. A pack is downloaded only
   when BuildStream asks for that artifact, so a run whose final image is
   already cached transfers one artifact.
-- **Incremental pushes.** On `main`, each artifact is uploaded as soon as it
-  is built. A run that hits its time budget keeps everything it finished,
-  and `build.yml` dispatches up to three continuation runs that resume from
-  the cache, so a cold build completes without anyone pressing re-run.
+- **Incremental pushes.** On `main` and same-repo `build`-labeled PRs, each
+  unsigned artifact is uploaded as soon as it is built. A run that hits its
+  time budget keeps everything it finished, and `build.yml` dispatches up to
+  three continuation runs on `main` that resume from the cache, so a cold
+  build completes without anyone pressing re-run.
 - **Only what Mercury builds.** Before uploading, the proxy asks
   `gbm.gnome.org` and `cache.freedesktop-sdk.io` whether they serve the
   artifact and skips it if they do. It reads blobs straight from casd's
   object store, so a push copies nothing through gRPC.
 - **Artifacts only.** Source pushes are refused: a source, including the
   combined element-sources entry, can carry files staged from the checkout,
-  and the signing pass stages the Secure Boot private key. The `image` job,
-  which stages that key, runs the proxy read-only; pull requests read and
-  never write.
+  and the signing pass stages the Secure Boot private key. The signing pass
+  inside `image` switches the proxy to read-only before staging that key;
+  fork PRs are blocked from `build.yml` entirely.
 
 ## Parallel slices
 
-On `main`, `build.yml` first builds the image's slices on separate runners
-(the `slice` matrix): `kernel` (`oci/layers/boot.bst`), `desktop`
-(`desktop/deps.bst`) and `userland` (`deps.bst`, `system/deps.bst`). Their
-Mercury-built elements are disjoint, so each slice pushes its own artifacts
-and none repeats another's work; a slice with nothing to rebuild only pulls.
-The `build` job then assembles `oci/mercury.bst` from the cache. Wall time
-is the slowest slice (the kernel, on a full rebuild) plus assembly, not the
-sum. A slice that hits its budget is a checkpoint: `build` finishes the
-rest or times out and dispatches a continuation.
+`build.yml` first builds the image's slices on separate runners (the `slice`
+matrix): `kernel` (`oci/layers/boot.bst`), `desktop` (`desktop/deps.bst`),
+and `userland` (`deps.bst`, `system/deps.bst`). Their Mercury-built elements
+are disjoint, so each slice pushes its own unsigned artifacts and none repeats
+another's work; a slice with nothing to rebuild only pulls. The `image` job
+then assembles, exports, chunkifies, lints, and boot-tests `oci/mercury.bst`
+on one runner (avoiding intermediate OCI pack transfers and duplicate PR
+builds). On `main`, `image` switches the cache proxy to read-only before
+staging the Secure Boot key, runs `install-test`, signs, and publishes.
 
-Slices exist to fill the cache, so they run only where it is writable.
-Pull requests skip them and build everything in `build`, read-only. When
-an element is added outside the three slice targets it is still built, by
-`build`, just not in parallel.
+Slices run on `main`, `workflow_dispatch`, and same-repo `build`-labeled PRs
+(fork PRs are blocked). Because BuildStream artifacts are content-addressed by
+strict cache key, caching unsigned PR builds speeds up PR iteration and lets
+the post-merge `main` build reuse them directly. When an element is added
+outside the three slice targets it is still built by `image`, just not in
+parallel.
 
 The proxy is the first artifact remote in `buildstream-ci.conf`, ahead of
 the public caches: a miss there is a localhost round trip, while a miss on

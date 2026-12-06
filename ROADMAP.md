@@ -14,10 +14,10 @@ Mercury is a personal, single-maintainer `x86_64` bootc desktop OS built around 
 
 ## Phase 1 — CI Speed & Upstream Cache Reuse (Target: 45m → ~10–15m warm)
 
-- [ ] **Merge `build` and `image` jobs in `.github/workflows/build.yml`**: Stop pushing/re-pulling the multi-GB `oci/mercury.bst` pack between runners, eliminate PRs building the image twice, and avoid running runner disk cleanup 5 times per build. Keep the Secure Boot key boundary intact by pushing unsigned artifacts first, switching the cache proxy to read-only, then signing and exporting on the same runner.
-- [ ] **Switch to upstream `freedesktop-sdk` kernel (`components/linux.bst`)**: Drop `elements/kernel/linux-fdsdk.bst`, `patches/linux/*`, and the 2,365-line `files/linux/mercury-config.sh` to get 100% public cache hits (eliminating ~1.5h kernel rebuilds). Replace the `zswap.compressor=zstd` karg requirement with zram (or runtime sysfs zswap).
+- [x] **Merge `build` and `image` jobs and enable slices + cache writes for same-repo PRs in `.github/workflows/build.yml`**: Stop pushing/re-pulling the multi-GB `oci/mercury.bst` pack between runners, eliminate PRs building the image twice, parallelize runner disk cleanup, and enable the `slice` matrix + GHCR cache writes on same-repo `build`-labeled PRs. Keep the Secure Boot key boundary intact by pushing unsigned artifacts first, switching the cache proxy to read-only, then signing and exporting on the same runner.
+- [ ] **Switch to upstream `freedesktop-sdk` kernel (`components/linux.bst`)**: Drop `elements/kernel/linux-fdsdk.bst`, `patches/linux/*`, and the 2,365-line `files/linux/mercury-config.sh` (keeping `kernel/linux-module-cert.bst` so Secure Boot `MODULE_SIG` stays enabled) to cut kernel rebuilds dramatically and delete ~2,400 lines of vendored kernel config. Replace the `zswap.compressor=zstd` karg requirement with zram (or runtime sysfs zswap).
 - [ ] **Audit upstream-cache-busting patches and overrides**: Evaluate `patches/freedesktop-sdk-mercury/0002-ffmpeg-enable-all-native-codecs.patch`, `elements/overrides/bootc.bst`, `elements/overrides/dnsmasq.bst`, and `elements/overrides/mesa-default.bst` with `just bst artifact show` and drop anything upstream already covers or that costs disproportionate rebuild time.
-- [ ] **Right-size CI test gates**: Keep `boot-test` on every build; consider gating `install-test` (~3m) on boot/install/kernel changes or keeping it on `main` only.
+- [x] **Right-size CI test gates**: Keep `boot-test` on every build; run `install-test` (~3m) on `main` / `workflow_dispatch` before publishing.
 
 ## Phase 2 — Cut Image Bloat
 
