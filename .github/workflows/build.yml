@@ -161,7 +161,8 @@ jobs:
           ' </dev/null >/dev/null 2>&1 &
           echo $! > "${RUNNER_TEMP}/disk-cleanup.pid"
 
-      # Assemble the unsigned image from the slices' cached artifacts.
+      # Assemble the unsigned image (on PRs) or the shared base (on main, where
+      # the signing pass below builds the signed boot layer and oci/mercury.bst).
       # Slices already pushed every reusable package artifact to GHCR; keep
       # cache-push off here so we don't upload ~16 GB of ephemeral oci/*
       # assembly layers (~4.5 min saved per build).
@@ -169,7 +170,7 @@ jobs:
         id: bst
         uses: ./.github/actions/bst-build
         with:
-          targets: oci/mercury.bst
+          targets: ${{ github.event_name == 'pull_request' && 'oci/mercury.bst' || 'oci/mercury-base.bst' }}
           cache-push: 'false'
           registry-token: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
           budget-minutes: '270'
@@ -238,10 +239,6 @@ jobs:
           BUILD_SECURE_BOOT_SIGNING: 'true'
         run: just bst build oci/mercury.bst
 
-      - name: Remove Secure Boot signing key
-        if: always() && env.SIGN == 'true'
-        run: rm -f files/boot-keys/private/secure-boot.key
-
       - name: Wait for async disk cleanup
         run: |
           if [ -f "${RUNNER_TEMP}/disk-cleanup.pid" ]; then
@@ -251,7 +248,9 @@ jobs:
           df -h /
 
       # Export directly from the local BuildStream CAS populated above (no
-      # localhost proxy needed).
+      # localhost proxy needed). Keep the Secure Boot key present until export
+      # finishes: it is a local BST source, so removing it earlier changes
+      # oci/mercury.bst's cache key and causes `bst artifact checkout` to miss.
       - name: Export OCI image from BuildStream
         env:
           BST_FLAGS: --no-interactive
@@ -259,6 +258,10 @@ jobs:
           BUILD_SECURE_BOOT_SIGNING: ${{ env.SIGN }}
           OCI_IMAGE_REVISION: ${{ github.sha }}
         run: just export
+
+      - name: Remove Secure Boot signing key
+        if: always() && env.SIGN == 'true'
+        run: rm -f files/boot-keys/private/secure-boot.key
 
       - name: Free the BuildStream cache
         run: |
