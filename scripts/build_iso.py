@@ -219,6 +219,19 @@ def resolve_use_container(tools_mode):
     return bool(missing_pack_tools())
 
 
+def ensure_source_image(image):
+    probe = subprocess.run(["podman", "image", "exists", "--", image], check=False)
+    if probe.returncode == 0:
+        return
+    if image.startswith("localhost/"):
+        raise ValueError(
+            f"Local image not found in podman: {image}. "
+            "Run `just build` / `just export` or pass a pullable image such as "
+            "ghcr.io/siddhj2206/mercury:latest."
+        )
+    subprocess.run(["podman", "pull", "--", image], check=True)
+
+
 def ensure_tools_image(tools_image=DEFAULT_TOOLS_IMAGE):
     probe = subprocess.run(["podman", "image", "exists", "--", tools_image], check=False)
     if probe.returncode == 0:
@@ -353,6 +366,7 @@ def build_iso(image=DEFAULT_IMAGE, output="mercury-live.iso", *, label=DEFAULT_L
         raise ValueError("SquashFS zstd compression level must be between 1 and 22")
     use_container = resolve_use_container(tools)
     mkfs = preflight(require_podman=True, require_pack_tools=not use_container)
+    ensure_source_image(image)
     output = Path(output).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
 

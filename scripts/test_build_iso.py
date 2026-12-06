@@ -199,6 +199,8 @@ class BuildIsoTests(unittest.TestCase):
         return None
 
     def run_command(self, argv, **kwargs):
+        if argv[:3] == ["podman", "image", "exists"]:
+            return subprocess.CompletedProcess(argv, 0)
         self.assertTrue(kwargs["check"])
         self.commands.append(argv)
         if argv == self.expected_mount:
@@ -307,7 +309,9 @@ class BuildIsoTests(unittest.TestCase):
         def fake_run(argv, **kwargs):
             calls.append((argv, kwargs))
             if argv[:3] == ["podman", "image", "exists"]:
-                return subprocess.CompletedProcess(argv, 1)
+                return subprocess.CompletedProcess(
+                    argv, 0 if argv[-1] == self.image else 1
+                )
             return subprocess.CompletedProcess(argv, 0)
 
         with patch.object(iso.shutil, "which", side_effect=which_podman_only), \
@@ -317,15 +321,32 @@ class BuildIsoTests(unittest.TestCase):
                 compression_level=9, workdir=self.workdir, tools="auto",
             )
         self.assertEqual(result, self.output)
-        self.assertEqual(calls[0][0], ["podman", "image", "exists", "--", iso.DEFAULT_TOOLS_IMAGE])
-        self.assertEqual(calls[1][0][:4], ["podman", "build", "-t", iso.DEFAULT_TOOLS_IMAGE])
-        self.assertIn(b"xorriso", calls[1][1]["input"])
-        self.assertEqual(calls[2][0][0], "/bin/skopeo")
-        run_cmd = calls[3][0]
+        self.assertEqual(calls[0][0], ["podman", "image", "exists", "--", self.image])
+        self.assertEqual(calls[1][0], ["podman", "image", "exists", "--", iso.DEFAULT_TOOLS_IMAGE])
+        self.assertEqual(calls[2][0][:4], ["podman", "build", "-t", iso.DEFAULT_TOOLS_IMAGE])
+        self.assertIn(b"xorriso", calls[2][1]["input"])
+        self.assertEqual(calls[3][0][0], "/bin/skopeo")
+        run_cmd = calls[4][0]
         self.assertEqual(run_cmd[:5], ["podman", "run", "--rm", "--security-opt", "label=disable"])
         self.assertIn(f"type=image,src={self.image},dst=/mnt/root", run_cmd)
         self.assertIn("--in-container", run_cmd)
         self.assertIn(iso.DEFAULT_TOOLS_IMAGE, run_cmd)
+
+    def test_pulls_remote_image_when_missing_locally(self):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            if argv[:3] == ["podman", "image", "exists"]:
+                return subprocess.CompletedProcess(argv, 1)
+            return subprocess.CompletedProcess(argv, 0)
+
+        with patch.object(iso.subprocess, "run", side_effect=fake_run):
+            iso.ensure_source_image("ghcr.io/siddhj2206/mercury:latest")
+        self.assertEqual(calls, [
+            ["podman", "image", "exists", "--", "ghcr.io/siddhj2206/mercury:latest"],
+            ["podman", "pull", "--", "ghcr.io/siddhj2206/mercury:latest"],
+        ])
 
 
 if __name__ == "__main__":

@@ -352,13 +352,20 @@ clean:
     rm -rf .build-out .build-ownership .build-ownership-source logs/boot-test
 
 # ── Offline Live ISO ──────────────────────────────────────────────────
-# Build an offline UEFI live installer ISO (mercury-live.iso) from the built
-# OCI image. Runs mksquashfs/xorriso/mtools/dosfstools inside a cached Alpine
-# tools container automatically when not installed on the host.
+# Build an offline UEFI live installer ISO (mercury-live.iso) from a local
+# OCI image (built via `just export` or pulled from GHCR). Runs
+# mksquashfs/xorriso/mtools/dosfstools inside a cached Alpine tools container
+# automatically when not installed on the host.
 [group('build')]
-[doc('Build the offline UEFI live installer ISO from the exported OCI image')]
-iso output="mercury-live.iso":
-    $SUDO_CMD python3 scripts/build_iso.py --image "localhost/{{image_name}}:{{image_tag}}" --output "{{output}}"
+[doc('Build the offline UEFI live installer ISO from a local OCI image')]
+iso output="mercury-live.iso" image=("localhost/" + image_name + ":" + image_tag):
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if podman image exists "{{image}}" 2>/dev/null || [[ "{{image}}" != localhost/* ]]; then
+        python3 scripts/build_iso.py --no-sudo --image "{{image}}" --output "{{output}}"
+    else
+        $SUDO_CMD python3 scripts/build_iso.py --image "{{image}}" --output "{{output}}"
+    fi
 
 # -it only with a terminal: CI has none, and podman refuses -t without one.
 [group('build')]
@@ -516,25 +523,18 @@ install-test $base_dir=base_dir:
     }
     trap cleanup_install_test EXIT
 
-    # Export image to a temporary local OCI dir so mercury-install exercises the
-    # exact same offline `oci:` transport used on the live ISO.
-    oci_dir="$(mktemp -d "${base_dir}/.install-test-oci.XXXXXX")"
-    trap 'cleanup_install_test; sudo rm -rf "$oci_dir"' EXIT
-    echo "==> Exporting $REF to temporary OCI directory for offline mercury-install..."
-    sudo podman save --format oci-dir -o "${oci_dir}" "localhost/${REF}" >/dev/null
-
     lo=$(sudo losetup -f --show -P "$disk")
     echo "==> Installing $REF via mercury-install (unencrypted) to $lo..."
     sudo podman run --rm --privileged --pid=host --ipc=host \
         -v /dev:/dev \
-        -v "${oci_dir}:/oci:ro" \
+        -v /var/lib/containers:/var/lib/containers \
         --security-opt label=type:unconfined_t \
         "$REF" \
         /usr/libexec/mercury/mercury-install run \
             --disk "$lo" \
             --allow-loop \
             --generic-image \
-            --source-imgref oci:/oci \
+            --source-imgref "containers-storage:localhost/${REF}" \
             --target-imgref ghcr.io/siddhj2206/mercury:latest \
             --no-wifi-handoff \
             --extra-karg console=ttyS0 \
@@ -554,7 +554,7 @@ install-test $base_dir=base_dir:
     printf 'mercury-test-passphrase\n' > "$passfile"
     sudo podman run --rm --privileged --pid=host --ipc=host \
         -v /dev:/dev \
-        -v "${oci_dir}:/oci:ro" \
+        -v /var/lib/containers:/var/lib/containers \
         -v "${passfile}:/run/passphrase:ro" \
         --security-opt label=type:unconfined_t \
         --entrypoint /bin/bash "$REF" -c '
@@ -565,7 +565,7 @@ install-test $base_dir=base_dir:
                 --generic-image \
                 --encrypt \
                 --passphrase-fd 3 \
-                --source-imgref oci:/oci \
+                --source-imgref "containers-storage:localhost/'"$REF"'" \
                 --target-imgref ghcr.io/siddhj2206/mercury:latest \
                 --no-wifi-handoff \
                 --json

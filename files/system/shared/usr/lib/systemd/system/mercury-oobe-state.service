@@ -8,6 +8,8 @@ Before=greetd.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/libexec/mercury/oobe-state
+StandardOutput=journal+console
+StandardError=journal+console
 
 [Install]
 WantedBy=multi-user.target
