@@ -1,13 +1,13 @@
 # Mercury agent guide
 
-Mercury is a bootc OCI desktop image (niri + DankMaterialShell) assembled
+Mercury is a bootc OCI desktop image (niri + Triton) assembled
 from source with BuildStream 2. It is not an RPM-based image: do not use
 `dnf`, `rpm-ostree`, COPRs, Containerfile package overlays, or post-build
 package installation. Make image changes through BST elements.
 
 Project skills live in `.agents/skills/` and are discovered by Pi and GitHub
 Copilot. Load only the skill matching the task; do not read every skill.
-Skills are named `mercury-*`; `mercury-desktop` covers the niri + DMS stack
+Skills are named `mercury-*`; `mercury-desktop` covers the niri + Triton stack
 (there are no GNOME Shell extensions).
 
 ## Factory model invariants
@@ -45,8 +45,8 @@ reintroduce variant matrices or multi-stream release plumbing.
 - `main` is the only branch; PRs target it.
 - Run `just --list` before inventing maintenance commands. Add a Justfile
   recipe when a repeatable repository operation has no existing entry.
-- Run `just validate` for BST or image changes. Use the narrowest additional
-  check that exercises the change.
+- Run `just validate` for BST or image changes. Run package builds, image
+  builds, and VM boot tests in CI.
 - Label a same-repo PR `build` to run the full CI build + boot test.
 - Before claiming completion, inspect the diff and report the checks actually
   run. Do not claim CI is green while runs are pending or failing.

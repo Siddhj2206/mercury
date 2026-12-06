@@ -103,13 +103,28 @@ group = "core"
 group = "core"
 note = "review: the oo7-portal patch still applies; smithay git crates re-pinned"
 
-["desktop/quickshell.bst"]
+["desktop/triton.bst"]
 group = "core"
-note = "review: builds against private Qt APIs"
+note = "review: test the greeter, niri session and lock screen"
 
-["desktop/dux-qt-base.bst"]
+["desktop/qt6ct.bst"]
 group = "core"
-note = "review: quickshell fork, private Qt APIs"
+note = "review: build the platform theme against Mercury's Qt"
+
+["desktop/qt6-base.bst"]
+group = "core"
+note = "review: qt6ct uses private Qt APIs"
+[ "desktop/qt6-base.bst".release ]
+feed = "https://download.qt.io/official_releases/qt/6.10/"
+feed_pattern = 'href="(?P<version>6\.10\.[0-9]+)/"'
+pattern = '(?<=[/-])(?P<version>6\.[0-9]+\.[0-9]+)(?=[/.])'
+replacement = "{version}"
+tag_pattern = '6\.[0-9]+\.[0-9]+'
+series = 2
+link = "https://www.qt.io/blog/tag/releases"
+
+["desktop/qt6-svg.bst"]
+follows = "desktop/qt6-base.bst"
 
 ["auth/pam-u2f.bst"]
 group = "core"
@@ -121,55 +136,16 @@ replacement = "pam_u2f-{version}.tar.gz"
 tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
 link = "https://github.com/Yubico/pam-u2f/releases/tag/pam_u2f-{version}"
 
-# The QML source tarball, the CLI binary and its completions, all from one
-# release. The greeter and helper binaries release alongside it.
-["desktop/dms.bst"]
-group = "core"
-note = "review: QML changes against quickshell and dux-qt-base"
-[ "desktop/dms.bst".release ]
-repo = "duxlabs-dev/dux-shell"
-pattern = 'download/(?P<version>v[0-9.]+)/'
-replacement = "download/{tag}/"
-urls = 5
-
-["desktop/dms-greeter.bst"]
-group = "core"
-[ "desktop/dms-greeter.bst".release ]
-repo = "duxlabs-dev/dux-greeter"
-pattern = '(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)'
-replacement = "{tag}"
-urls = 3
-
-# Qt patch releases within the pinned minor series; the other Qt modules
-# follow it in the same update.
-["desktop/qt6-base.bst"]
-group = "core"
-note = "review: quickshell and dux-qt-base rebuild against the new Qt"
-[ "desktop/qt6-base.bst".release ]
-feed = "https://download.qt.io/official_releases/qt/6.10/"
-feed_pattern = 'href="(?P<version>6\.10\.[0-9]+)/"'
-pattern = '(?<=[/-])(?P<version>6\.[0-9]+\.[0-9]+)(?=[/.])'
-replacement = "{version}"
-tag_pattern = '6\.[0-9]+\.[0-9]+'
-series = 2
-link = "https://www.qt.io/blog/tag/releases"
-
-["desktop/qt6-declarative.bst"]
-follows = "desktop/qt6-base.bst"
-
-["desktop/qt6-multimedia.bst"]
-follows = "desktop/qt6-base.bst"
-
-["desktop/qt6-shadertools.bst"]
-follows = "desktop/qt6-base.bst"
-
-["desktop/qt6-svg.bst"]
-follows = "desktop/qt6-base.bst"
-
-["desktop/qt6-wayland.bst"]
-follows = "desktop/qt6-base.bst"
-
 # ── routine ──────────────────────────────────────────────────────────────────
+
+["desktop/adw-gtk3.bst"]
+group = "routine"
+[ "desktop/adw-gtk3.bst".release ]
+repo = "lassekongo83/adw-gtk3"
+pattern = '(?<=v)(?P<version>[0-9]+(?:\.[0-9]+)+)(?=/|\.tar\.xz)'
+replacement = "{version}"
+tag_pattern = 'v[0-9]+(?:\.[0-9]+)+'
+urls = 2
 
 ["apps/brew.bst"]
 group = "routine"
@@ -262,20 +238,11 @@ group = "routine"
 ["system/rpcbind.bst"]
 group = "routine"
 
-["desktop/cli11.bst"]
-group = "routine"
-
 ["desktop/iniparser.bst"]
 group = "routine"
 
 # Track glob 0.3.*: niri's libdisplay-info crate does not accept 0.4 yet.
 ["desktop/libdisplay-info-niri.bst"]
-group = "routine"
-
-["desktop/matugen.bst"]
-group = "routine"
-
-["desktop/xwayland-satellite.bst"]
 group = "routine"
 
 ["apps/gum.bst"]
@@ -356,29 +323,6 @@ pattern = 'download/(?P<version>stable-[0-9.]+)/open-vm-tools-[0-9.]+-[0-9]+\.ta
 replacement = "download/{tag}/{asset}"
 tag_pattern = 'stable-[0-9]+\.[0-9]+\.[0-9]+'
 asset = 'open-vm-tools-[0-9.]+-[0-9]+\.tar\.gz'
-
-["desktop/cava.bst"]
-group = "routine"
-[ "desktop/cava.bst".release ]
-repo = "karlstav/cava"
-pattern = 'download/(?P<version>[0-9.]+)/cava-[0-9.]+\.tar'
-replacement = "download/{tag}/cava-{version}.tar"
-tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
-
-["desktop/dgop.bst"]
-group = "routine"
-[ "desktop/dgop.bst".release ]
-repo = "duxlabs-dev/dux-gop"
-pattern = 'download/(?P<version>v[0-9.]+)/'
-replacement = "download/{tag}/"
-
-["desktop/dsearch.bst"]
-group = "routine"
-[ "desktop/dsearch.bst".release ]
-repo = "duxlabs-dev/dux-search"
-pattern = '(?<=/)(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)(?=/)'
-replacement = "{tag}"
-urls = 2
 
 # ── pinned ───────────────────────────────────────────────────────────────────
 

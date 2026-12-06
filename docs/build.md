@@ -50,7 +50,7 @@ See [BuildStream project options](https://docs.buildstream.build/master/format_p
 | `elements/system/`, `auth/` | System services, swap, network, PAM/sudo |
 | `elements/hardware/`, `virt/`, `diagnostics/` | Device support, VMs/containers, tracing tools |
 | `elements/apps/`, `input/`, `fonts/` | User-facing tools, input methods, fonts |
-| `elements/desktop/` | niri + DMS session stack |
+| `elements/desktop/` | niri + Triton session stack |
 | `elements/build-tools/` | Build-only helper stacks (`sandbox-tools`) |
 | `elements/oci/` | OCI image assembly — layers + final image |
 | `patches/linux/` | Kernel patches (via fdsdk linux element) |
@@ -132,8 +132,7 @@ BuildStream reports as failed is retried alone. Each owner is then checked:
 
 A failed check restores that owner's files and the run carries on; the exit
 status is nonzero. The `junctions` group derives the freedesktop-sdk pin from
-gnome-build-meta and runs `just patch-sync` plus `just patch-drift-check`; never
-track the SDK on its own.
+gnome-build-meta. Keep the two junctions in lockstep.
 
 Source tracking is not compilation or hardware validation. For kernel updates,
 review the source changes and downstream patches, build

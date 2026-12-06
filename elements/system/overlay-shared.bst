@@ -14,7 +14,6 @@
 #   /usr/lib/systemd/system*              mercury-* units + drop-ins,
 #                                       coreos-sulogin-force-generator
 #   /usr/lib/systemd/user                 mercury-update-notify user units
-#   /usr/lib/udev/rules.d                 input uaccess rule
 #   /usr/share/fish/vendor_conf.d         interactive-shell defaults
 #   /usr/share/mercury/justfile
 #

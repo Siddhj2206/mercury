@@ -56,7 +56,7 @@ body:
       label: "Affected area"
       options:
         - "hardware / drivers"
-        - "niri / DMS / desktop"
+        - "niri / Triton / desktop"
         - "bootc / image updates"
         - "mercury command"
         - "flatpak / apps"

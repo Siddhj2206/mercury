@@ -1,5 +1,5 @@
-# greetd — minimal login daemon. Mercury uses it with dms-greeter.
-# Ships the systemd unit, a greeter-session config pointed at dms-greeter
+# greetd — minimal login daemon. Mercury uses it with Triton.
+# Ships the systemd unit, the greeter session configuration
 # under niri, a PAM service, and a preset enabling graphical login.
 kind: manual
 
@@ -230,13 +230,28 @@ config:
 
     [default_session]
     user = "greeter"
-    command = "dms-greeter --command niri"
+    command = "%{bindir}/triton-greeter-session"
+    EOF
+  - |
+    install -Dm644 /dev/null "%{install-root}%{sysconfdir}/greetd/triton-fallback"
+    cat > "%{install-root}%{sysconfdir}/greetd/triton-fallback" <<'EOF'
+    %{bindir}/agreety --cmd %{bindir}/niri-session
+    EOF
+  - |
+    install -Dm644 /dev/null "%{install-root}%{indep-libdir}/sysusers.d/mercury-greeter.conf"
+    cat > "%{install-root}%{indep-libdir}/sysusers.d/mercury-greeter.conf" <<'EOF'
+    u greeter - "System Greeter" /var/lib/greeter /bin/bash
+    EOF
+  - |
+    install -Dm644 /dev/null "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-greeter.conf"
+    cat > "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-greeter.conf" <<'EOF'
+    d /var/lib/greeter 0755 greeter greeter -
     EOF
   # PAM: password via pam_unix; pam_oo7 unlocks the login keyring from the
   # entered password (auth+session), matching the oo7 secret-service stack.
   # greetd starts the greeter and sessions with a cleared environment and
-  # freedesktop-sdk's /etc/profile sets no PATH, so pam_env provides one;
-  # without it dms-greeter cannot find quickshell and exits.
+  # freedesktop-sdk's /etc/profile sets no PATH, so pam_env provides one
+  # for the greeter wrapper and the session it launches.
   - |
     install -Dm644 /dev/null "%{install-root}%{sysconfdir}/pam.d/greetd"
     cat > "%{install-root}%{sysconfdir}/pam.d/greetd" <<'EOF'
@@ -253,6 +268,14 @@ config:
     install -Dm644 /dev/null "%{install-root}%{sysconfdir}/greetd/pam_env.conf"
     cat > "%{install-root}%{sysconfdir}/greetd/pam_env.conf" <<'EOF'
     PATH DEFAULT=/usr/local/bin:/usr/bin
+    EOF
+  # Keep the lock screen's password path independent of fingerprint-auth,
+  # which Triton starts in a separate conversation.
+  - |
+    install -Dm644 /dev/null "%{install-root}%{sysconfdir}/pam.d/triton-lock"
+    cat > "%{install-root}%{sysconfdir}/pam.d/triton-lock" <<'EOF'
+    auth       required   pam_unix.so
+    account    required   pam_unix.so
     EOF
   - |
     install -Dm644 /dev/null "%{install-root}%{indep-libdir}/systemd/system-preset/80-greetd.preset"

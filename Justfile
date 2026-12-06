@@ -206,108 +206,6 @@ validate:
     just test
     just bst show --deps all oci/mercury.bst
 
-# Verify the local freedesktop-sdk patch queue matches its committed
-# manifest, offline. The manifest is written by `just patch-sync` (the only
-# step that contacts gitlab.gnome.org), so validate never depends on
-# upstream uptime.
-[group('maintain')]
-[doc('Check the fdsdk patch queue matches its manifest (offline)')]
-patch-drift-check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    gbm_ref=$(awk '/^[[:space:]]*ref: / { print $2; exit }' elements/gnome-build-meta.bst)
-    if [[ ! "$gbm_ref" =~ -g([0-9a-f]{40})$ ]]; then
-        echo "ERROR: could not extract GBM commit SHA from elements/gnome-build-meta.bst ref: ${gbm_ref}" >&2
-        exit 1
-    fi
-    export gbm_sha="${BASH_REMATCH[1]}"
-    python3 - <<'EOF'
-    import hashlib, json, os, sys
-
-    manifest_path = "patches/freedesktop-sdk.manifest.json"
-    local_dir = "patches/freedesktop-sdk"
-    gbm_sha = os.environ["gbm_sha"]
-
-    if not os.path.exists(manifest_path):
-        sys.exit(f"ERROR: {manifest_path} missing - run `just patch-sync`")
-    m = json.load(open(manifest_path))
-
-    if m["gnome-build-meta-sha"] != gbm_sha:
-        sys.exit(
-            "ERROR: junction pins GBM %s but patches were synced for %s - run `just patch-sync`"
-            % (gbm_sha, m["gnome-build-meta-sha"])
-        )
-
-    local = {
-        f: hashlib.sha256(open(os.path.join(local_dir, f), "rb").read()).hexdigest()
-        for f in sorted(os.listdir(local_dir))
-        if os.path.isfile(os.path.join(local_dir, f))
-    }
-    status = 0
-    for f in sorted(set(m["files"]) - set(local)):
-        print(f"ERROR: {f} listed in manifest but missing locally", file=sys.stderr); status = 1
-    for f in sorted(set(local) - set(m["files"])):
-        print(f"ERROR: {f} present locally but not in manifest", file=sys.stderr); status = 1
-    for f in sorted(set(local) & set(m["files"])):
-        if local[f] != m["files"][f]:
-            print(f"ERROR: {f} differs from manifest", file=sys.stderr); status = 1
-    if status:
-        sys.exit("ERROR: patch queue drifted from manifest - run `just patch-sync` after junction bumps")
-    print(f"OK: patches/freedesktop-sdk matches manifest for GBM {gbm_sha} ({len(local)} files)")
-    EOF
-
-# Re-sync patches/freedesktop-sdk (and its manifest) from gnome-build-meta
-# at the pinned junction sha. The one place upstream is contacted; run it
-# after every gnome-build-meta junction bump.
-[group('maintain')]
-[doc('Re-sync patches/freedesktop-sdk from gnome-build-meta')]
-patch-sync:
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    gbm_ref=$(awk '/^[[:space:]]*ref: / { print $2; exit }' elements/gnome-build-meta.bst)
-    if [[ ! "$gbm_ref" =~ -g([0-9a-f]{40})$ ]]; then
-        echo "ERROR: could not extract GBM commit SHA from elements/gnome-build-meta.bst ref: ${gbm_ref}" >&2
-        exit 1
-    fi
-    export gbm_sha="${BASH_REMATCH[1]}"
-
-    files_api="https://gitlab.gnome.org/api/v4/projects/GNOME%2Fgnome-build-meta/repository/files"
-    tree_api="https://gitlab.gnome.org/api/v4/projects/GNOME%2Fgnome-build-meta/repository/tree?path=patches/freedesktop-sdk&ref=${gbm_sha}&per_page=100"
-    mapfile -t patch_files < <(curl -fsSL "$tree_api" \
-        | python3 -c 'import json, sys; [print(i["name"]) for i in json.load(sys.stdin) if i["type"] == "blob"]')
-    if [ "${#patch_files[@]}" -eq 0 ]; then
-        echo "ERROR: empty patches/freedesktop-sdk listing at gnome-build-meta @ ${gbm_sha}" >&2
-        exit 1
-    fi
-    rm -f patches/freedesktop-sdk/*
-    for f in "${patch_files[@]}"; do
-        encoded=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$f")
-        curl -fsSL "${files_api}/patches%2Ffreedesktop-sdk%2F${encoded}/raw?ref=${gbm_sha}" \
-            -o "patches/freedesktop-sdk/${f}"
-    done
-
-    python3 - <<'EOF'
-    import hashlib, json, os
-
-    d = "patches/freedesktop-sdk"
-    files = {
-        f: hashlib.sha256(open(os.path.join(d, f), "rb").read()).hexdigest()
-        for f in sorted(os.listdir(d))
-        if os.path.isfile(os.path.join(d, f))
-    }
-    manifest = {
-        "comment": "Written by `just patch-sync`; verified offline by `just patch-drift-check`.",
-        "gnome-build-meta-sha": os.environ["gbm_sha"],
-        "files": files,
-    }
-    with open("patches/freedesktop-sdk.manifest.json", "w") as fh:
-        json.dump(manifest, fh, indent=2, sort_keys=True)
-        fh.write("\n")
-    print(f"Synced {len(files)} patches and manifest for GBM {os.environ['gbm_sha']}")
-    EOF
-
 # ── Build ─────────────────────────────────────────────────────────────
 # Build the OCI image and load it into podman.
 #
@@ -1030,11 +928,16 @@ boot-test: _ensure-bcvk
     echo "==> Checking critical services..."
     CHECKS=(
         "graphical.target:systemctl is-active graphical.target"
+        "greetd:systemctl is-active greetd.service"
         "bootc:bootc status"
         "no-zram:test ! -e /sys/block/zram0"
         "systemd-oomd:systemctl is-active systemd-oomd.service"
-        # -d follows the link: a dangling DCommon (a missing submodule) fails.
-        "dms-dcommon:test -d /usr/share/quickshell/dms/DCommon"
+        "triton-greeter:pgrep -u greeter -x triton"
+        "triton-session:systemctl --global is-enabled triton.service"
+        "niri-defaults:niri validate --config /etc/skel/.config/niri/config.kdl"
+        "niri-greeter-config:niri validate --config /etc/greetd/triton-niri.kdl"
+        "triton-tools:command -v pactl rfkill curl gsettings gapplication passwd ddcutil xdg-open pkill"
+        "triton-theming:test -r /usr/share/themes/adw-gtk3/gtk-3.0/gtk.css -a -r /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css -a -x /usr/bin/qt6ct"
         # Tools Mercury's own scripts call (mercury CLI, swapfile init).
         "script-tools:command -v jq zstd chattr mkswap"
     )
@@ -1049,6 +952,9 @@ boot-test: _ensure-bcvk
             PASS=$((PASS + 1))
         else
             echo "  ✗ ${NAME}" >&2
+            if [ "$NAME" = triton-greeter ]; then
+                vm_ssh journalctl -b -t triton-greeter --no-pager || true
+            fi
             FAIL=$((FAIL + 1))
         fi
     done
@@ -1273,7 +1179,7 @@ swap-audit:
                 || fail "$d has no ManagedOOMMemoryPressure=kill"
         done
         if grep -rqs "ManagedOOM" "$SD/user/session.slice.d" "$SD/user/slice.d"; then
-            fail "oomd policy reaches session.slice: it would kill niri or DMS"
+            fail "oomd policy reaches session.slice: it would kill niri or Triton"
         fi
 
         [ "$STATUS" -eq 0 ] && echo "PASS: swap/zram/oomd configuration OK"

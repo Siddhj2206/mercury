@@ -20,7 +20,7 @@ Use this skill when filesystem content crosses from BuildStream artifacts into O
 ## When NOT to Use
 
 - Building individual source packages or libraries → load `mercury-packaging`
-- Desktop session stack (niri, DMS, greetd) → load `mercury-desktop`
+- Desktop session stack (niri, Triton, greetd) → load `mercury-desktop`
 - Modifying GitHub Actions CI export or publication → load `mercury-ci`
 - Cosign verification or Secure Boot signing policy → load `mercury-release`
 

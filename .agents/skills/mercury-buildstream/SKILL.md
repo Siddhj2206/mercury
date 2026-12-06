@@ -22,7 +22,7 @@ Never translate RPM, DNF, COPR, or Containerfile workflows into this repository.
 
 - Workstation Homebrew integration → load `mercury-workstation`
 - End-user `mercury` command recipes → load `mercury-cli`
-- Desktop stack elements (niri, DMS, Qt6, greetd) → load `mercury-desktop`
+- Desktop stack elements (niri, Triton, greetd) → load `mercury-desktop`
 - Image layer composition and boot verification → load `mercury-image`
 
 ## Core Process
@@ -31,8 +31,9 @@ Never translate RPM, DNF, COPR, or Containerfile workflows into this repository.
 2. **Consult Nearest Pattern**: Check elements with similar build systems (`manual`, `autotools`, `meson`, `cmake`). Elements live under `elements/{mercury,system,desktop,core,oci,gnomeos-deps}/`.
 3. **Verify Syntax**: Check syntax against official BuildStream documentation (`/apache/buildstream`).
 4. **Implement Deterministically**: Ensure build/install steps are reproducible (no network, timestamps, or host identity).
-5. **Validate Graph**: Run `just validate`. For element-specific tests, build the narrowest target (`just bst build <element>`).
-6. **Patch Hygiene**: For junction patches, update `patches/`, verify with `just patch-drift-check`, and set `Upstream-Status:` headers.
+5. **Validate Graph**: Run `just validate` locally. Use CI for element
+   builds and image tests.
+6. **Patch Hygiene**: For junction patches, update `patches/`, stage the patched junction with `just bst show`, and set `Upstream-Status:` headers.
 
 ## Invariants
 
@@ -70,8 +71,8 @@ Never translate RPM, DNF, COPR, or Containerfile workflows into this repository.
 
 - [ ] `just validate` passes without errors
 - [ ] `just bst show --deps all <element>` resolves cleanly
-- [ ] Narrowest element builds in isolation via `just bst build <element>`
-- [ ] `just patch-drift-check` passes if junction patches were touched
+- [ ] CI builds the affected elements
+- [ ] Touched junction patch queues apply to their pinned sources
 - [ ] Commit message follows `<type>(<scope>): <desc>` with `Assisted-by:` trailer
 
 ## References

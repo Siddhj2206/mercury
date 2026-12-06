@@ -1,4 +1,4 @@
-# Qt SVG — recommended by quickshell; without it SVG icons/images break.
+# SVG icon and image plugins for Qt applications.
 kind: cmake
 
 sources:

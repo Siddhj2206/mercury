@@ -49,9 +49,6 @@ jobs:
             exit 1
           fi
 
-      - name: Check freedesktop-sdk patch drift
-        run: just patch-drift-check
-
       - name: Validate BST element graph
         run: just bst show --deps all oci/mercury.bst
 

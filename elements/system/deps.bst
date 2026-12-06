@@ -8,11 +8,8 @@ depends:
 # journald, sudoers, udev, fish defaults, `mercury` just front-end.
 - system/overlay-shared.bst
 
-# Desktop session overlay: niri+DMS+ghostty skel,
-# portals, mimeapps, theme defaults, session environment.
+# Desktop session overlay: Ghostty defaults, MIME associations and session environment.
 - system/overlay-desktop.bst
-
-# Display manager for the desktop session (config lives in overlay-desktop).
 
 # User package manager (replaces the Nix story from neptuno).
 - system/nx.bst
