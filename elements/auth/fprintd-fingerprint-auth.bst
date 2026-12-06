@@ -7,8 +7,7 @@ kind: manual
 # `auth required pam_deny.so`. When a reader is present but the user has no
 # enrolled prints, pam_fprintd returns PAM_AUTHINFO_UNAVAIL. `sufficient`
 # ignores that result and pam_deny turns the stack into PAM_AUTH_ERR, so a
-# greeter or lock screen that runs this stack (dms-greeter, the DMS lock
-# screen) sees a failed fingerprint attempt instead of an unavailable
+# lock screen that runs this stack sees a failed fingerprint attempt instead of an unavailable
 # service, retries it every few seconds, and the error interrupts password
 # entry.
 #

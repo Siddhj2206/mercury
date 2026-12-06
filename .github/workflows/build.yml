@@ -71,7 +71,7 @@ jobs:
           # The kernel and its modules (unsigned; the image job signs).
           - name: kernel
             targets: oci/layers/boot.bst
-          # niri, DMS, quickshell and the Qt 6 stack.
+          # niri, Triton, and greetd.
           - name: desktop
             targets: desktop/deps.bst
           # Everything else Mercury builds: apps, CLI tools, virt, input.

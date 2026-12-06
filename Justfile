@@ -928,11 +928,16 @@ boot-test: _ensure-bcvk
     echo "==> Checking critical services..."
     CHECKS=(
         "graphical.target:systemctl is-active graphical.target"
+        "greetd:systemctl is-active greetd.service"
         "bootc:bootc status"
         "no-zram:test ! -e /sys/block/zram0"
         "systemd-oomd:systemctl is-active systemd-oomd.service"
-        # -d follows the link: a dangling DCommon (a missing submodule) fails.
-        "dms-dcommon:test -d /usr/share/quickshell/dms/DCommon"
+        "triton-greeter:pgrep -u greeter -x triton"
+        "triton-session:systemctl --global is-enabled triton.service"
+        "niri-defaults:niri validate --config /etc/skel/.config/niri/config.kdl"
+        "niri-greeter-config:niri validate --config /etc/greetd/triton-niri.kdl"
+        "triton-tools:command -v pactl rfkill curl gsettings gapplication passwd ddcutil xdg-open pkill"
+        "triton-theming:test -r /usr/share/themes/adw-gtk3/gtk-3.0/gtk.css -a -r /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css -a -x /usr/bin/qt6ct"
         # Tools Mercury's own scripts call (mercury CLI, swapfile init).
         "script-tools:command -v jq zstd chattr mkswap"
     )
@@ -947,6 +952,9 @@ boot-test: _ensure-bcvk
             PASS=$((PASS + 1))
         else
             echo "  ✗ ${NAME}" >&2
+            if [ "$NAME" = triton-greeter ]; then
+                vm_ssh journalctl -b -t triton-greeter --no-pager || true
+            fi
             FAIL=$((FAIL + 1))
         fi
     done
@@ -1171,7 +1179,7 @@ swap-audit:
                 || fail "$d has no ManagedOOMMemoryPressure=kill"
         done
         if grep -rqs "ManagedOOM" "$SD/user/session.slice.d" "$SD/user/slice.d"; then
-            fail "oomd policy reaches session.slice: it would kill niri or DMS"
+            fail "oomd policy reaches session.slice: it would kill niri or Triton"
         fi
 
         [ "$STATUS" -eq 0 ] && echo "PASS: swap/zram/oomd configuration OK"
