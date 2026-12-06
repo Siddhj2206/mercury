@@ -87,6 +87,9 @@ note = "review: the oo7-portal patch still applies; smithay git crates re-pinned
 group = "core"
 note = "review: test the greeter, niri session and lock screen"
 
+["system/nx.bst"]
+group = "routine"
+
 ["auth/pam-u2f.bst"]
 group = "core"
 [ "auth/pam-u2f.bst".release ]

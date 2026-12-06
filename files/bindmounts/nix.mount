@@ -1,0 +1,10 @@
+[Unit]
+Description=Bind mount of /nix
+After=systemd-tmpfiles-setup.service
+Before=systemd-user-sessions.service
+
+[Mount]
+What=/var/nix
+Where=/nix
+Type=none
+Options=bind

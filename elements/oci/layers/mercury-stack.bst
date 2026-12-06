@@ -39,10 +39,10 @@ public:
       - mkdir /sysroot
 
       # Remove link paths first: ln -s nests inside an existing directory.
-      - rm -rfv /home /root /opt /mnt /srv /var /ostree /usr/lib/ostree/prepare-root.conf /usr/local
+      - rm -rfv /home /root /nix /opt /mnt /srv /var /ostree /usr/lib/ostree/prepare-root.conf /usr/local
       # Mount points for bind mounts
-      - mkdir /home /root
-      - mkdir -p /var/home /var/roothome /var/opt /var/mnt /var/srv /var/tmp
+      - mkdir /home /root /nix
+      - mkdir -p /var/home /var/roothome /var/nix/store /var/opt /var/mnt /var/srv /var/tmp
       # Relative targets: bootc container lint rejects absolute ones.
       - ln -sT var/opt /opt
       - ln -sT var/mnt /mnt

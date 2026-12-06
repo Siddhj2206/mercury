@@ -13,3 +13,6 @@ depends:
 
 # Default Flatpak set, consumed by mercury-flatpak-preinstall.timer.
 - system/flatpaks.bst
+
+# Unprivileged nixpkgs-unstable package manager (nx v2).
+- system/nx.bst
