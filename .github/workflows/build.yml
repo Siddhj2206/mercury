@@ -85,18 +85,19 @@ jobs:
         with:
           tool: just
 
-      # A BST source build needs tens of GB; reclaim the preinstalled
-      # toolchain images hosted runners ship, in parallel.
-      - name: Free runner disk space
+      # Reclaim preinstalled toolchain images asynchronously so BuildStream
+      # starts pulling immediately instead of blocking ~1-2 min on `rm -rf`.
+      - name: Free runner disk space (async)
         run: |
-          sudo rm -rf /usr/share/dotnet &
-          sudo rm -rf /usr/local/lib/android &
-          sudo rm -rf /opt/ghc &
-          sudo rm -rf /usr/local/share/powershell &
-          sudo rm -rf /usr/lib/swift &
-          wait
-          docker image prune -af 2>/dev/null || true
-          df -h /
+          nohup sudo bash -c '
+            rm -rf /usr/share/dotnet &
+            rm -rf /usr/local/lib/android &
+            rm -rf /opt/ghc &
+            rm -rf /usr/local/share/powershell &
+            rm -rf /usr/lib/swift &
+            wait
+            docker image prune -af 2>/dev/null || true
+          ' </dev/null >/dev/null 2>&1 &
 
       # A slice that hits its budget is a checkpoint, not a failure: its
       # progress is cached and the `image` job (or a continuation run)
@@ -145,26 +146,31 @@ jobs:
         with:
           tool: just
 
-      - name: Free runner disk space
+      # Reclaim preinstalled toolchains in the background while BuildStream
+      # assembles the image; wait for completion before export/chunkify.
+      - name: Free runner disk space (async)
         run: |
-          sudo rm -rf /usr/share/dotnet &
-          sudo rm -rf /usr/local/lib/android &
-          sudo rm -rf /opt/ghc &
-          sudo rm -rf /usr/local/share/powershell &
-          sudo rm -rf /usr/lib/swift &
-          wait
-          docker image prune -af 2>/dev/null || true
-          df -h /
+          nohup sudo bash -c '
+            rm -rf /usr/share/dotnet &
+            rm -rf /usr/local/lib/android &
+            rm -rf /opt/ghc &
+            rm -rf /usr/local/share/powershell &
+            rm -rf /usr/lib/swift &
+            wait
+            docker image prune -af 2>/dev/null || true
+          ' </dev/null >/dev/null 2>&1 &
+          echo $! > "${RUNNER_TEMP}/disk-cleanup.pid"
 
-      # Build the unsigned image from the slices' cached artifacts and bank any
-      # remaining unsigned artifacts to the GHCR cache. `bst-build` stops the
-      # writable cache proxy when this step finishes.
+      # Assemble the unsigned image from the slices' cached artifacts.
+      # Slices already pushed every reusable package artifact to GHCR; keep
+      # cache-push off here so we don't upload ~16 GB of ephemeral oci/*
+      # assembly layers (~4.5 min saved per build).
       - name: Build OCI image with BuildStream
         id: bst
         uses: ./.github/actions/bst-build
         with:
           targets: oci/mercury.bst
-          cache-push: 'true'
+          cache-push: 'false'
           registry-token: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
           budget-minutes: '270'
           log-name: buildstream-logs-x86_64
@@ -236,6 +242,14 @@ jobs:
         if: always() && env.SIGN == 'true'
         run: rm -f files/boot-keys/private/secure-boot.key
 
+      - name: Wait for async disk cleanup
+        run: |
+          if [ -f "${RUNNER_TEMP}/disk-cleanup.pid" ]; then
+            pid=$(cat "${RUNNER_TEMP}/disk-cleanup.pid")
+            while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+          fi
+          df -h /
+
       # Export directly from the local BuildStream CAS populated above (no
       # localhost proxy needed).
       - name: Export OCI image from BuildStream
@@ -249,7 +263,9 @@ jobs:
       - name: Free the BuildStream cache
         run: |
           just cache-proxy stop
-          sudo rm -rf "${HOME}/.cache/buildstream" "${RUNNER_TEMP}/cache-proxy"
+          sudo rm -rf "${HOME}/.cache/buildstream" &
+          sudo rm -rf "${RUNNER_TEMP}/cache-proxy" &
+          wait
 
       - name: Chunkify and lint image
         run: |

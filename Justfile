@@ -1123,9 +1123,10 @@ swap-audit:
         STATUS=0
         fail() { echo "FAIL: $1" >&2; STATUS=1; }
 
-        if ! grep -q "^\[zram" /usr/lib/systemd/zram-generator.conf 2>/dev/null; then
-            fail "/usr/lib/systemd/zram-generator.conf does not define a zram device"
-        fi
+        SD=/usr/lib/systemd
+        [ -f "$SD/system/mercury-zram.service" ] || fail "mercury-zram.service not shipped"
+        [ -x /usr/libexec/mercury/zram-setup ] || fail "/usr/libexec/mercury/zram-setup missing or not executable"
+        [ -L "$SD/system/swap.target.wants/mercury-zram.service" ] || fail "mercury-zram.service not enabled in swap.target"
 
         # GNOME OS zswap-generator would add a loop-backed swap on the read-only root.
         if [ -e /usr/lib/systemd/system-generators/zswap-generator ] || [ -e /usr/lib/zswap-generator ]; then
@@ -1134,7 +1135,6 @@ swap-audit:
         [ -e /usr/lib/sysctl.d/50-zswap.conf ] && fail "GNOME OS 50-zswap.conf sysctl still shipped"
 
         # systemd-oomd: shipped, enabled, and policy on every slice but session.slice.
-        SD=/usr/lib/systemd
         for unit in systemd-oomd.service systemd-oomd.socket; do
             [ -f "$SD/system/$unit" ] || fail "$unit not shipped (systemd built without oomd?)"
         done

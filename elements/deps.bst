@@ -26,7 +26,6 @@ depends:
   # user, every sshd (including systemd-ssh-generator's) exits at once.
   - freedesktop-sdk.bst:components/openssh-systemd.bst
   - gnome-build-meta.bst:core-deps/fwupd.bst
-  - gnome-build-meta.bst:gnomeos-deps/zram-generator.bst
 
   # ── auth ─────────────────────────────────────────────────────────────
   - auth/sudo-rs.bst
