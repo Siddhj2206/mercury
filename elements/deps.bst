@@ -37,6 +37,8 @@ depends:
   # ── hardware ─────────────────────────────────────────────────────────
   - hardware/alsa-utils.bst
   - hardware/wireplumber-pcsp.bst
+  - hardware/usbmuxd.bst
+  - hardware/ifuse.bst
   - hardware/lm-sensors.bst
   - hardware/ddcutil.bst
   - hardware/intel-media-driver.bst
