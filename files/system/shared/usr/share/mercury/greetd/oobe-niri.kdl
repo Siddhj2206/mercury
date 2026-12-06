@@ -1,0 +1,19 @@
+// Minimal niri compositor config for Mercury first-boot OOBE session.
+hotkey-overlay {
+    skip-at-startup
+}
+
+prefer-no-csd
+
+layout {
+    gaps 0
+    border {
+        off
+    }
+}
+
+window-rule {
+    open-maximized true
+}
+
+spawn-at-startup "/usr/bin/bash" "-lc" "/usr/bin/ghostty -e /usr/libexec/mercury/mercury-oobe-tui; niri msg action quit --skip-confirmation"

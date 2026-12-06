@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Determine Mercury live/OOBE session state at boot before greetd starts."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+DEFAULT_CMDLINE = Path("/proc/cmdline")
+DEFAULT_STATE_DIR = Path("/var/lib/mercury")
+DEFAULT_RUN_DIR = Path("/run/mercury")
+DEFAULT_HOMED_DIR = Path("/var/lib/systemd/home")
+DEFAULT_PASSWD = Path("/etc/passwd")
+
+HUMAN_UID_MIN = 1000
+HUMAN_UID_MAX = 60000
+NOLOGIN_SHELLS = ("/nologin", "/false")
+
+
+def read_cmdline_tokens(cmdline_path: Path) -> set[str]:
+    try:
+        return set(cmdline_path.read_text(encoding="utf-8").split())
+    except OSError:
+        return set()
+
+
+def has_human_user(
+    homed_dir: Path = DEFAULT_HOMED_DIR,
+    passwd_path: Path = DEFAULT_PASSWD,
+) -> bool:
+    if homed_dir.is_dir():
+        for entry in homed_dir.iterdir():
+            if entry.name.endswith(".identity") and entry.is_file():
+                return True
+    try:
+        lines = passwd_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        parts = line.split(":")
+        if len(parts) < 7:
+            continue
+        try:
+            uid = int(parts[2])
+        except ValueError:
+            continue
+        shell = parts[6].strip()
+        if HUMAN_UID_MIN <= uid < HUMAN_UID_MAX and not any(
+            shell.endswith(suffix) for suffix in NOLOGIN_SHELLS
+        ):
+            return True
+    return False
+
+
+def _atomic_touch(path: Path, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        os.close(fd)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def determine_mode(
+    cmdline_path: Path = DEFAULT_CMDLINE,
+    state_dir: Path = DEFAULT_STATE_DIR,
+    run_dir: Path = DEFAULT_RUN_DIR,
+    homed_dir: Path = DEFAULT_HOMED_DIR,
+    passwd_path: Path = DEFAULT_PASSWD,
+) -> str:
+    tokens = read_cmdline_tokens(cmdline_path)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(run_dir, 0o755)
+
+    live_marker = run_dir / "live-mode"
+    oobe_marker = run_dir / "oobe-active"
+    complete_marker = state_dir / "oobe-complete"
+
+    for marker in (live_marker, oobe_marker):
+        try:
+            marker.unlink()
+        except FileNotFoundError:
+            pass
+
+    if "mercury.live=1" in tokens:
+        _atomic_touch(live_marker, 0o644)
+        return "live"
+
+    if "mercury.oobe=0" in tokens or complete_marker.exists():
+        return "greeter"
+
+    if has_human_user(homed_dir=homed_dir, passwd_path=passwd_path):
+        _atomic_touch(complete_marker, 0o644)
+        return "greeter"
+
+    _atomic_touch(oobe_marker, 0o644)
+    return "oobe"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Compute Mercury boot session mode")
+    parser.add_argument("--cmdline", type=Path, default=DEFAULT_CMDLINE)
+    parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR)
+    parser.add_argument("--run-dir", type=Path, default=DEFAULT_RUN_DIR)
+    parser.add_argument("--homed-dir", type=Path, default=DEFAULT_HOMED_DIR)
+    parser.add_argument("--passwd", type=Path, default=DEFAULT_PASSWD)
+    args = parser.parse_args(argv)
+
+    mode = determine_mode(
+        cmdline_path=args.cmdline,
+        state_dir=args.state_dir,
+        run_dir=args.run_dir,
+        homed_dir=args.homed_dir,
+        passwd_path=args.passwd,
+    )
+    print(f"mercury-oobe-state: mode={mode}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

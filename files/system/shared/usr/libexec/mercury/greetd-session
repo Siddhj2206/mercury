@@ -1,0 +1,37 @@
+#!/usr/bin/bash
+# Dispatch greetd's session across live installer, first-boot OOBE, and normal
+# Triton greeter based on root-owned boot markers under /run/mercury/.
+set -uo pipefail
+
+RUN_DIR="${MERCURY_RUN_DIR:-/run/mercury}"
+GREETD_SHARE="${MERCURY_GREETD_SHARE:-/usr/share/mercury/greetd}"
+LIBEXEC_DIR="${MERCURY_LIBEXEC_DIR:-/usr/libexec/mercury}"
+
+run_niri_or_tui() {
+    local kdl="$1"
+    local tui="$2"
+    if command -v niri >/dev/null 2>&1 && command -v ghostty >/dev/null 2>&1 && [ -r "$kdl" ]; then
+        if niri --config "$kdl"; then
+            return 0
+        fi
+    fi
+    exec "$tui"
+}
+
+if [ -f "${RUN_DIR}/live-mode" ]; then
+    if [ "${MERCURY_INSTALLER_UI:-auto}" = "triton" ] && command -v triton >/dev/null 2>&1; then
+        exec triton --mode installer
+    fi
+    run_niri_or_tui "${GREETD_SHARE}/live-niri.kdl" "${LIBEXEC_DIR}/mercury-install-tui"
+    exit $?
+fi
+
+if [ -f "${RUN_DIR}/oobe-active" ]; then
+    if [ "${MERCURY_OOBE_UI:-auto}" = "triton" ] && command -v triton >/dev/null 2>&1; then
+        exec triton --mode oobe
+    fi
+    run_niri_or_tui "${GREETD_SHARE}/oobe-niri.kdl" "${LIBEXEC_DIR}/mercury-oobe-tui"
+    exit $?
+fi
+
+exec /usr/bin/triton-greeter-session
