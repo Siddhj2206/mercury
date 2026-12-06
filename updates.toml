@@ -275,9 +275,6 @@ group = "routine"
 ["desktop/matugen.bst"]
 group = "routine"
 
-["desktop/xwayland-satellite.bst"]
-group = "routine"
-
 ["apps/gum.bst"]
 group = "routine"
 [ "apps/gum.bst".release ]

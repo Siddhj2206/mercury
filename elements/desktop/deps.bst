@@ -6,7 +6,10 @@ kind: stack
 depends:
 # Compositor and session
 - desktop/niri.bst
-- desktop/xwayland-satellite.bst
+# GNOME packages the same satellite release. Keep the Xwayland executable it
+# launches as a separate runtime dependency.
+- gnome-build-meta.bst:sdk/xwayland-satellite.bst
+- freedesktop-sdk.bst:components/xwayland.bst
 - desktop/greetd.bst
 - desktop/dms-greeter.bst
 
