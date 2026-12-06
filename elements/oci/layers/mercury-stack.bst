@@ -30,12 +30,13 @@ public:
       # the read-only root at /swap; Mercury uses upstream zram-generator.
       - rm -rf /usr/lib/systemd/system-generators/zswap-generator /usr/lib/zswap-generator /usr/lib/sysctl.d/50-zswap.conf
 
-      - rm -rfv /boot /run /tmp
+      - rm -rfv /boot /run
+      - mkdir -p /tmp && find /tmp -mindepth 1 -maxdepth 1 -exec rm -rfv {} +
 
       # Required for bootc to create the image
       - mkdir /boot
       - mkdir /run
-      - mkdir -m 1777 /tmp
+      - chmod 1777 /tmp
       - mkdir /sysroot
 
       # Remove link paths first: ln -s nests inside an existing directory.
