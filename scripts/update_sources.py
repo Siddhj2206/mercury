@@ -29,8 +29,6 @@ GBM = "gnome-build-meta.bst"
 FDSDK = "freedesktop-sdk.bst"
 PLUGINS_COMMUNITY = "plugins/buildstream-plugins-community.bst"
 ALSA_UTILS = "hardware/alsa-utils.bst"
-# Files outside elements/ that the junctions hook rewrites.
-JUNCTION_FILES = ("patches/freedesktop-sdk", "patches/freedesktop-sdk.manifest.json")
 HOOKS = ("junctions",)
 
 SHA40 = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")
@@ -108,10 +106,7 @@ class Policy:
 
     def files(self, owner: str) -> list[str]:
         """Repository paths an update of `owner` may rewrite."""
-        paths = [f"elements/{e}" for e in (owner, *self.followers(owner))]
-        if self.elements[owner].hook == "junctions":
-            paths += JUNCTION_FILES
-        return paths
+        return [f"elements/{e}" for e in (owner, *self.followers(owner))]
 
 
 def load_policy(path: Path | None = None) -> Policy:
@@ -562,8 +557,6 @@ def update_junctions() -> None:
         raise UpdateError(f"Cannot read a commit from the freedesktop-sdk ref {source[1]!r}")
     sync_plugins_community(gitlab_file(GBM_API, sha["sha"], f"elements/{PLUGINS_COMMUNITY}"))
     sync_alsa_utils(gitlab_file(FDSDK_API, fdsdk_sha["sha"], "elements/components/alsa-lib.bst"))
-    run("just", "patch-sync")
-    run("just", "patch-drift-check")
 
 
 # ── updates ──────────────────────────────────────────────────────────────────
