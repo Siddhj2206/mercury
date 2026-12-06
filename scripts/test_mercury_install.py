@@ -168,6 +168,10 @@ class ValidationTests(unittest.TestCase):
               self.assertRaisesRegex(installer.InstallError, "OCI image layout")):
             installer.validate_options(args)
 
+    def test_mount_parent_outside_tmp(self):
+        self.assertEqual(installer.MOUNT_PARENT, Path("/run/mercury-install"))
+        self.assertNotIn(installer.MOUNT_PARENT.parts[:2], (("/", "tmp"), ("/", "var")))
+
     def test_hostname(self):
         for name in ("mercury", "MERCURY-42", "3.example", "x" * 63, "a.b-c.example"):
             with self.subTest(name=name):
@@ -204,7 +208,8 @@ class InstallTests(unittest.TestCase):
         self.stdout = io.StringIO()
 
     def mkdtemp(self, **kwargs):
-        path = tempfile_mkdtemp(dir=self.workspace, **kwargs)
+        kwargs["dir"] = self.workspace
+        path = tempfile_mkdtemp(**kwargs)
         self.temp_dirs.append(Path(path))
         return path
 
@@ -245,6 +250,7 @@ class InstallTests(unittest.TestCase):
         ]
         with ExitStack() as patches:
             patches.enter_context(patch.object(installer, "WIFI_DIRECTORY", self.profiles))
+            patches.enter_context(patch.object(installer, "MOUNT_PARENT", self.workspace))
             patches.enter_context(patch.object(installer.os, "geteuid", return_value=0))
             ownership = patches.enter_context(patch.object(installer.os, "fchown"))
             patches.enter_context(patch.object(installer.shutil, "which", side_effect=lambda name: name))
