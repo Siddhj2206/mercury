@@ -1029,7 +1029,7 @@ boot-test: _ensure-bcvk
 
     if vm_ssh bash -s <<'EOF'; then
     set -euo pipefail
-    mercury-install list-disks --json | jq -e '.disks | type == "array"' >/dev/null
+    mercury-install list-disks --json | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin)["disks"], list)'
     grep -q 'pam_systemd_home\.so' /etc/pam.d/greetd
     grep -q 'pam_oo7\.so' /etc/pam.d/greetd
     grep -q 'pam_systemd_home\.so' /etc/pam.d/triton-lock
