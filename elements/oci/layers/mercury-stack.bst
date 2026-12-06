@@ -31,7 +31,7 @@ public:
       - rm -rf /usr/lib/systemd/system-generators/zswap-generator /usr/lib/zswap-generator /usr/lib/sysctl.d/50-zswap.conf
 
       - rm -rfv /boot /run
-      - mkdir -p /tmp && find /tmp -mindepth 1 -maxdepth 1 -exec rm -rfv {} +
+      - mkdir -p /tmp && rm -rfv /tmp/* /tmp/.[!.]* /tmp/..?*
 
       # Required for bootc to create the image
       - mkdir /boot
