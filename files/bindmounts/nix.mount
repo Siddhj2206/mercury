@@ -1,7 +1,9 @@
 [Unit]
 Description=Bind mount of /nix
+DefaultDependencies=no
 After=systemd-tmpfiles-setup.service
-Before=systemd-user-sessions.service
+Before=systemd-user-sessions.service umount.target
+Conflicts=umount.target
 
 [Mount]
 What=/var/nix

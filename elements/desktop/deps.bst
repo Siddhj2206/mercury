@@ -15,6 +15,7 @@ depends:
 - freedesktop-sdk.bst:components/procps.bst
 - gnome-build-meta.bst:gnomeos-deps/fprintd.bst
 - desktop/adw-gtk3.bst
+- gnome-build-meta.bst:sdk/adwaita-fonts.bst
 
 # Portals (gnome + gtk) — element paths assumed from gnome-build-meta
 # core-deps/; see docs/desktop-elements.md

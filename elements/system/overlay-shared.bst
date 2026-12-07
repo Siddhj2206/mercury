@@ -72,6 +72,8 @@ config:
     install -d "${userdir}/default.target.wants" "${userdir}/timers.target.wants"
     ln -sf ../mercury-update-notify.path \
            "${userdir}/default.target.wants/mercury-update-notify.path"
+    ln -sf ../oo7-daemon.service \
+           "${userdir}/default.target.wants/oo7-daemon.service"
     ln -sf ../mercury-update-notify.timer \
            "${userdir}/timers.target.wants/mercury-update-notify.timer"
   - "%{install-extra}"

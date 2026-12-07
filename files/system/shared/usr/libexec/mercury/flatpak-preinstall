@@ -13,6 +13,7 @@ if [[ -f "${STAMP}" && "$(cat "${STAMP}")" == "${hash}" ]]; then
 	exit 0
 fi
 
+flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak preinstall --system -y --noninteractive
 
 install -d -m 0755 "${STATE_DIR}"
