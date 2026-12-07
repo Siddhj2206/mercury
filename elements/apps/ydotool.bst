@@ -25,8 +25,8 @@ config:
   install-commands:
     (>):
     - |
-      install -Dm644 /dev/null "%{install-root}%{indep-libdir}/udev/rules.d/80-ydotool.rules"
-      cat > "%{install-root}%{indep-libdir}/udev/rules.d/80-ydotool.rules" <<'EOF'
+      install -Dm644 /dev/null "%{install-root}%{indep-libdir}/udev/rules.d/70-ydotool.rules"
+      cat > "%{install-root}%{indep-libdir}/udev/rules.d/70-ydotool.rules" <<'EOF'
       KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess", OPTIONS+="static_node=uinput"
       EOF
     - |

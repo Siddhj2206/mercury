@@ -197,7 +197,7 @@ test:
     python3 -m unittest scripts.test_ownership_metadata scripts.test_ownership_oci scripts.test_ownership_overlay scripts.test_ownership_recipes scripts.test_oci_append_layer
     python3 -m unittest scripts.test_update_sources scripts.test_update_pr
     python3 -m unittest scripts.test_libvirt_packaging scripts.test_bst_wrapper scripts.test_prune_bst_cache
-    python3 -m unittest scripts.test_mercury_install scripts.test_build_iso scripts.test_oobe
+    python3 -m unittest scripts.test_mercury_install scripts.test_build_iso scripts.test_oobe scripts.test_system_defaults
 
 # Local stand-in for Validate: the test suites plus a graph check. CI runs
 # its own steps, so register CI-facing checks in `test` or validate.yml.
@@ -621,8 +621,8 @@ install-test $base_dir=base_dir:
 
     deadline=$(( $(date +%s) + ${INSTALL_TEST_TIMEOUT:-600} ))
     # PID 1 logs "Startup finished ... (userspace)" once the default target is
-    # reached; it logs no separate "Reached target" line for it.
-    while ! grep -aq "Startup finished in .*(userspace)" "$log" 2>/dev/null; do
+    # reached; strip ANSI escapes first in case agetty's ttyS0 reset splits the line.
+    while ! sed 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g' "$log" 2>/dev/null | grep -aq "Startup finished in .*(userspace)"; do
         if ! $SUDO_CMD kill -0 "$qpid" 2>/dev/null; then echo "FAIL: VM exited before graphical.target" >&2; tail -50 "$log" >&2; exit 1; fi
         if [ "$(date +%s)" -ge "$deadline" ]; then echo "FAIL: graphical.target not reached in time" >&2; tail -50 "$log" >&2; exit 1; fi
         sleep 5
