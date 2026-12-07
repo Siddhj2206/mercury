@@ -373,6 +373,15 @@ class TestStaticConfigInvariants(unittest.TestCase):
         self.assertIn("/run/mercury/live-mode", live_rules)
         self.assertIn("io.mercury.install", live_rules)
 
+    def test_greetd_niri_configs_avoid_portal_hang(self) -> None:
+        greetd_dir = REPO_ROOT / "files/system/shared/usr/share/mercury/greetd"
+        for name in ("live-niri.kdl", "oobe-niri.kdl"):
+            text = (greetd_dir / name).read_text(encoding="utf-8")
+            self.assertIn("DBUS_SESSION_BUS_ADDRESS=disabled:", text)
+            self.assertIn("ADW_DISABLE_PORTAL=1", text)
+            self.assertIn("GTK_USE_PORTAL=0", text)
+            self.assertIn("--gtk-single-instance=false", text)
+
     def test_ensure_homes_workaround_removed(self) -> None:
         self.assertFalse(
             (REPO_ROOT / "files/system/shared/usr/libexec/mercury/ensure-homes").exists()

@@ -16,4 +16,4 @@ window-rule {
     open-maximized true
 }
 
-spawn-at-startup "/usr/bin/bash" "-lc" "/usr/bin/ghostty -e /usr/libexec/mercury/mercury-install-tui; niri msg action quit --skip-confirmation"
+spawn-at-startup "/usr/bin/bash" "-lc" "env DBUS_SESSION_BUS_ADDRESS=disabled: ADW_DISABLE_PORTAL=1 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory /usr/bin/ghostty --gtk-single-instance=false -e /usr/libexec/mercury/mercury-install-tui; niri msg action quit --skip-confirmation"
