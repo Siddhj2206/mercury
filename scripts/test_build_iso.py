@@ -112,9 +112,9 @@ class BootFilesTests(unittest.TestCase):
             ["initrd", "/EFI/mercury/live-overlay.img"],
         ]
         for name, title, options in (
-            ("mercury-live", "Install Mercury", "mercury.live=1 quiet"),
+            ("mercury-live", "Install Mercury", "rd.systemd.gpt_auto=0 mercury.live=1 quiet"),
             ("mercury-live-serial", "Install Mercury (Serial Console)",
-             "mercury.live=1 console=ttyS0,115200n8 console=tty0 systemd.log_target=console"),
+             "rd.systemd.gpt_auto=0 mercury.live=1 console=ttyS0,115200n8 console=tty0 systemd.log_target=console"),
         ):
             with self.subTest(name=name):
                 lines = configs.pop(f"loader/entries/{name}.conf").splitlines()
