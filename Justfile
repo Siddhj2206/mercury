@@ -620,9 +620,10 @@ install-test $base_dir=base_dir:
     qpid=$!
 
     deadline=$(( $(date +%s) + ${INSTALL_TEST_TIMEOUT:-600} ))
-    # PID 1 logs "Startup finished ... (userspace)" once the default target is
-    # reached; strip ANSI escapes first in case agetty's ttyS0 reset splits the line.
-    while ! sed 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g' "$log" 2>/dev/null | grep -aq "Startup finished in .*(userspace)"; do
+    # PID 1 logs "Startup finished in ..." once the default target is reached;
+    # agetty's ttyS0 reset can truncate the tail before "(userspace)", so also
+    # accept the prefix or the subsequent login prompt.
+    while ! sed 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g' "$log" 2>/dev/null | grep -Eaq "Startup finished in |mercury login:"; do
         if ! $SUDO_CMD kill -0 "$qpid" 2>/dev/null; then echo "FAIL: VM exited before graphical.target" >&2; tail -50 "$log" >&2; exit 1; fi
         if [ "$(date +%s)" -ge "$deadline" ]; then echo "FAIL: graphical.target not reached in time" >&2; tail -50 "$log" >&2; exit 1; fi
         sleep 5
