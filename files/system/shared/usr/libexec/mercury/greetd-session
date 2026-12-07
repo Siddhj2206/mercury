@@ -33,7 +33,11 @@ run_triton_or_fallback() {
         triton "$triton_subcmd" --help >/dev/null 2>&1; then
         failed="${XDG_RUNTIME_DIR:-/tmp}/triton-${triton_subcmd}-failed"
         rm -f "$failed"
-        if TRITON_SETUP_FAILED="$failed" niri --config "$triton_kdl" && [ ! -e "$failed" ]; then
+        if command -v systemd-cat >/dev/null 2>&1; then
+            if TRITON_SETUP_FAILED="$failed" systemd-cat -t "mercury-${triton_subcmd}" niri --config "$triton_kdl" && [ ! -e "$failed" ]; then
+                return 0
+            fi
+        elif TRITON_SETUP_FAILED="$failed" niri --config "$triton_kdl" && [ ! -e "$failed" ]; then
             return 0
         fi
     fi
