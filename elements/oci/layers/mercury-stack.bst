@@ -51,3 +51,7 @@ public:
       - ln -sT ../var/usrlocal /usr/local
 
       - touch /etc/machine-id
+      - |
+        for sh in /usr/bin/sh /usr/bin/bash; do
+          grep -Fxq "$sh" /etc/shells || echo "$sh" >> /etc/shells
+        done
