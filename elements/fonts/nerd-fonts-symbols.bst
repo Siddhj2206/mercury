@@ -35,7 +35,7 @@ variables:
 config:
   install-commands:
   - install -Dm644 -t "%{install-root}%{datadir}/fonts/nerd-fonts" SymbolsNerdFont-Regular.ttf SymbolsNerdFontMono-Regular.ttf
-  - sed 's/<prefer>/<accept>/g; s|<\/prefer>|<\/accept>|g' 10-nerd-font-symbols.conf > 65-nerd-font-symbols.conf
+  - bash -euo pipefail -c 'content=$(<10-nerd-font-symbols.conf); content=${content//<prefer>/<accept>}; printf "%s\n" "${content//<\/prefer>/</accept>}" > 65-nerd-font-symbols.conf'
   - install -Dm644 65-nerd-font-symbols.conf "%{install-root}%{datadir}/fontconfig/conf.avail/65-nerd-font-symbols.conf"
   - mkdir -p "%{install-root}%{sysconfdir}/fonts/conf.d"
   - ln -s ../../../usr/share/fontconfig/conf.avail/65-nerd-font-symbols.conf "%{install-root}%{sysconfdir}/fonts/conf.d/65-nerd-font-symbols.conf"

@@ -45,6 +45,8 @@ class SystemDefaultsTests(unittest.TestCase):
         nerd_fonts = (ROOT / "elements/fonts/nerd-fonts-symbols.bst").read_text()
         self.assertIn("65-nerd-font-symbols.conf", nerd_fonts)
         self.assertIn("<accept>", nerd_fonts)
+        self.assertIn("</accept>", nerd_fonts)
+        self.assertNotRegex(nerd_fonts, r"\bsed\b")
 
 
 if __name__ == "__main__":
