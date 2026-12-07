@@ -2,3 +2,4 @@
 color-scheme='prefer-dark'
 gtk-theme='adw-gtk3-dark'
 icon-theme='Adwaita'
+cursor-theme='Adwaita'

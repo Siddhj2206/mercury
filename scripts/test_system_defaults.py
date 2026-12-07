@@ -68,6 +68,16 @@ class SystemDefaultsTests(unittest.TestCase):
         self.assertIn("/usr/bin/bash", stack)
         self.assertIn("/etc/shells", stack)
 
+    def test_default_adwaita_cursor_theme(self):
+        index = (ROOT / "files/system/desktop/usr/share/icons/default/index.theme").read_text()
+        self.assertIn("Inherits=Adwaita", index)
+        gtk3 = (ROOT / "files/system/desktop/etc/gtk-3.0/settings.ini").read_text()
+        self.assertIn("gtk-cursor-theme-name=Adwaita", gtk3)
+        gschema = (
+            ROOT / "files/system/desktop/usr/share/glib-2.0/schemas/zz0-mercury-theme.gschema.override"
+        ).read_text()
+        self.assertIn("cursor-theme='Adwaita'", gschema)
+
 
 if __name__ == "__main__":
     unittest.main()
