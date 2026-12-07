@@ -5,6 +5,7 @@ Description=Install Mercury's default Flatpaks
 Wants=network-online.target
 After=network-online.target
 ConditionACPower=true
+ConditionKernelCommandLine=!mercury.live=1
 
 [Service]
 Type=oneshot

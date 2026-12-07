@@ -42,7 +42,7 @@ config:
   - find "%{install-root}" -type f -exec chmod 644 {} +
   - find "%{install-root}" -type d -exec chmod 755 {} +
   - chmod 0755 "%{install-root}/usr/bin/mercury"
-  - chmod 0755 %{install-root}/usr/libexec/mercury/{flatpak-preinstall,greetd-session,mercury-install,mercury-install-tui,mercury-oobe-finish,mercury-oobe-tui,oobe-state,update-notify,zram-setup}
+  - chmod 0755 %{install-root}/usr/libexec/mercury/{flatpak-notify,flatpak-preinstall,greetd-session,mercury-install,mercury-install-tui,mercury-oobe-finish,mercury-oobe-tui,oobe-state,update-notify,zram-setup}
   - ln -sf ../libexec/mercury/mercury-install "%{install-root}/usr/bin/mercury-install"
   - chmod 0755 "%{install-root}/usr/lib/systemd/system-generators/coreos-sulogin-force-generator"
   - chmod 0440 "%{install-root}/etc/sudoers.d/mercury-bootc"
@@ -72,6 +72,8 @@ config:
     install -d "${userdir}/default.target.wants" "${userdir}/timers.target.wants"
     ln -sf ../mercury-update-notify.path \
            "${userdir}/default.target.wants/mercury-update-notify.path"
+    ln -sf ../mercury-flatpak-notify.path \
+           "${userdir}/default.target.wants/mercury-flatpak-notify.path"
     ln -sf ../oo7-daemon.service \
            "${userdir}/default.target.wants/oo7-daemon.service"
     ln -sf ../mercury-update-notify.timer \

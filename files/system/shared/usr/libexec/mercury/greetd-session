@@ -18,19 +18,50 @@ run_niri_or_tui() {
     exec "$tui"
 }
 
-if [ -f "${RUN_DIR}/live-mode" ]; then
-    if [ "${MERCURY_INSTALLER_UI:-auto}" = "triton" ] && command -v triton >/dev/null 2>&1; then
-        exec triton --mode installer
+run_triton_or_fallback() {
+    local triton_subcmd="$1"
+    local triton_kdl="$2"
+    local fallback_kdl="$3"
+    local fallback_tui="$4"
+    local ui_pref="$5"
+    local failed
+
+    if [ "$ui_pref" != "tui" ] &&
+        command -v niri >/dev/null 2>&1 &&
+        command -v triton >/dev/null 2>&1 &&
+        [ -r "$triton_kdl" ] &&
+        triton "$triton_subcmd" --help >/dev/null 2>&1; then
+        failed="${XDG_RUNTIME_DIR:-/tmp}/triton-${triton_subcmd}-failed"
+        rm -f "$failed"
+        if command -v systemd-cat >/dev/null 2>&1; then
+            if TRITON_SETUP_FAILED="$failed" systemd-cat -t "mercury-${triton_subcmd}" niri --config "$triton_kdl" && [ ! -e "$failed" ]; then
+                return 0
+            fi
+        elif TRITON_SETUP_FAILED="$failed" niri --config "$triton_kdl" && [ ! -e "$failed" ]; then
+            return 0
+        fi
     fi
-    run_niri_or_tui "${GREETD_SHARE}/live-niri.kdl" "${LIBEXEC_DIR}/mercury-install-tui"
+
+    run_niri_or_tui "$fallback_kdl" "$fallback_tui"
+}
+
+if [ -f "${RUN_DIR}/live-mode" ]; then
+    run_triton_or_fallback \
+        "installer" \
+        "${GREETD_SHARE}/triton-live-niri.kdl" \
+        "${GREETD_SHARE}/live-niri.kdl" \
+        "${LIBEXEC_DIR}/mercury-install-tui" \
+        "${MERCURY_INSTALLER_UI:-auto}"
     exit $?
 fi
 
 if [ -f "${RUN_DIR}/oobe-active" ]; then
-    if [ "${MERCURY_OOBE_UI:-auto}" = "triton" ] && command -v triton >/dev/null 2>&1; then
-        exec triton --mode oobe
-    fi
-    run_niri_or_tui "${GREETD_SHARE}/oobe-niri.kdl" "${LIBEXEC_DIR}/mercury-oobe-tui"
+    run_triton_or_fallback \
+        "oobe" \
+        "${GREETD_SHARE}/triton-oobe-niri.kdl" \
+        "${GREETD_SHARE}/oobe-niri.kdl" \
+        "${LIBEXEC_DIR}/mercury-oobe-tui" \
+        "${MERCURY_OOBE_UI:-auto}"
     exit $?
 fi
 

@@ -207,7 +207,10 @@ class TestOobeFinish(unittest.TestCase):
                 )
             if cmd[0] == "systemd-cryptenroll":
                 self.assertEqual(kwargs["env"]["PASSWORD"], "secret-pass")
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                self.assertTrue(kwargs.get("capture_output"))
+            if cmd[0] == str(fake_sb):
+                self.assertTrue(kwargs.get("capture_output"))
+            return subprocess.CompletedProcess(cmd, 0, stdout="verbose output\n", stderr="")
 
         res = oobe_finish.finish_oobe(
             state_dir=self.state_dir,
@@ -228,7 +231,7 @@ class TestOobeFinish(unittest.TestCase):
             ["systemd-cryptenroll", "--tpm2-device=auto", "--tpm2-pcrs=7", "/dev/vda2"],
             calls,
         )
-        self.assertIn([str(fake_sb), "enroll"], calls)
+        self.assertIn([str(fake_sb), "enroll", "--yes"], calls)
 
 
 class TestGreetdIpcAndRouting(unittest.TestCase):
@@ -316,7 +319,266 @@ class TestGreetdIpcAndRouting(unittest.TestCase):
             self.assertEqual(proc.stdout.strip(), "RAN:mercury-oobe-tui")
 
 
+class TestGreetdSessionTriton(unittest.TestCase):
+    def _fixture(self, root: Path, marker: str) -> dict[str, str]:
+        run_dir = root / "run"
+        fake_bin = root / "bin"
+        share = root / "share"
+        runtime_dir = root / "xdg-runtime"
+        for directory in (run_dir, fake_bin, share, runtime_dir):
+            directory.mkdir(parents=True)
+        (run_dir / marker).write_text("", encoding="utf-8")
+
+        for name in (
+            "triton-live-niri.kdl",
+            "triton-oobe-niri.kdl",
+            "live-niri.kdl",
+            "oobe-niri.kdl",
+        ):
+            (share / name).write_text("// test config\n", encoding="utf-8")
+
+        for name in ("mercury-install-tui", "mercury-oobe-tui"):
+            tui = fake_bin / name
+            tui.write_text(f"#!/bin/sh\necho RAN:{name}\n", encoding="utf-8")
+            tui.chmod(0o755)
+
+        triton = fake_bin / "triton"
+        triton.write_text(
+            r"""#!/bin/sh
+printf '%s\n' "$*" >> "$TRITON_LOG"
+[ "$2" = "--help" ]
+""",
+            encoding="utf-8",
+        )
+        triton.chmod(0o755)
+
+        niri = fake_bin / "niri"
+        niri.write_text(
+            r"""#!/bin/sh
+printf '%s\n' "$*" >> "$NIRI_LOG"
+case "$2" in
+    *triton-*-niri.kdl)
+        if [ "${NIRI_TRITON_FAILS:-0}" = 1 ]; then
+            touch "$TRITON_SETUP_FAILED"
+        fi
+        exit 0
+        ;;
+    *) exit 1 ;;
+esac
+""",
+            encoding="utf-8",
+        )
+        niri.chmod(0o755)
+
+        return {
+            "PATH": f"{fake_bin}:/usr/bin:/bin",
+            "MERCURY_RUN_DIR": str(run_dir),
+            "MERCURY_LIBEXEC_DIR": str(fake_bin),
+            "MERCURY_GREETD_SHARE": str(share),
+            "XDG_RUNTIME_DIR": str(runtime_dir),
+            "TRITON_LOG": str(root / "triton.log"),
+            "NIRI_LOG": str(root / "niri.log"),
+        }
+
+    def _run_session(self, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", str(LIBEXEC / "greetd-session")],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_triton_graphical_sessions_are_used_when_available(self) -> None:
+        scenarios = (
+            ("live-mode", "installer", "triton-live-niri.kdl"),
+            ("oobe-active", "oobe", "triton-oobe-niri.kdl"),
+        )
+        for marker, subcmd, kdl in scenarios:
+            with self.subTest(subcmd=subcmd), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env = self._fixture(root, marker)
+                proc = self._run_session(env)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout, "")
+                self.assertEqual(
+                    (root / "triton.log").read_text(encoding="utf-8").strip(),
+                    f"{subcmd} --help",
+                )
+                self.assertIn(kdl, (root / "niri.log").read_text(encoding="utf-8"))
+                self.assertFalse((root / "xdg-runtime" / f"triton-{subcmd}-failed").exists())
+
+    def test_triton_failure_falls_back_to_tui(self) -> None:
+        scenarios = (
+            ("live-mode", "installer", "mercury-install-tui"),
+            ("oobe-active", "oobe", "mercury-oobe-tui"),
+        )
+        for marker, subcmd, fallback in scenarios:
+            with self.subTest(subcmd=subcmd), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env = self._fixture(root, marker)
+                env["NIRI_TRITON_FAILS"] = "1"
+                proc = self._run_session(env)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout.strip(), f"RAN:{fallback}")
+                self.assertTrue((root / "xdg-runtime" / f"triton-{subcmd}-failed").exists())
+
+    def test_tui_preference_skips_triton(self) -> None:
+        scenarios = (
+            ("live-mode", "MERCURY_INSTALLER_UI", "mercury-install-tui"),
+            ("oobe-active", "MERCURY_OOBE_UI", "mercury-oobe-tui"),
+        )
+        for marker, preference, fallback in scenarios:
+            with self.subTest(preference=preference), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env = self._fixture(root, marker)
+                env[preference] = "tui"
+                proc = self._run_session(env)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout.strip(), f"RAN:{fallback}")
+                self.assertFalse((root / "triton.log").exists())
+
+
+class TestFlatpakNotify(unittest.TestCase):
+    def test_notifies_once_and_only_records_successful_delivery(self) -> None:
+        script = LIBEXEC / "flatpak-notify"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            state_dir = root / "state"
+            xdg_state = root / "xdg-state"
+            fake_bin = root / "bin"
+            for directory in (state_dir, xdg_state, fake_bin):
+                directory.mkdir(parents=True)
+
+            notify_log = root / "notify.log"
+            notify_send = fake_bin / "notify-send"
+            notify_send.write_text(
+                r"""#!/bin/sh
+[ "${NOTIFY_SEND_FAILS:-0}" = 1 ] && exit 1
+printf '%s\n' "$*" >> "$NOTIFY_LOG"
+""",
+                encoding="utf-8",
+            )
+            notify_send.chmod(0o755)
+
+            env = {
+                "PATH": f"{fake_bin}:/usr/bin:/bin",
+                "MERCURY_STATE_DIR": str(state_dir),
+                "XDG_STATE_HOME": str(xdg_state),
+                "NOTIFY_LOG": str(notify_log),
+                "HOME": str(root / "home"),
+            }
+            stamp = state_dir / "flatpak-preinstall.stamp"
+            seen = xdg_state / "mercury/flatpak-preinstall-notified"
+
+            proc = subprocess.run(
+                ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertFalse(notify_log.exists())
+
+            stamp.write_text("", encoding="utf-8")
+            proc = subprocess.run(
+                ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertFalse(notify_log.exists())
+
+            stamp.write_text("hash-one\n", encoding="utf-8")
+            env["NOTIFY_SEND_FAILS"] = "1"
+            proc = subprocess.run(
+                ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertFalse(seen.exists())
+            self.assertFalse(notify_log.exists())
+
+            env["NOTIFY_SEND_FAILS"] = "0"
+            proc = subprocess.run(
+                ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(seen.read_text(encoding="utf-8"), "hash-one\n")
+            lines = notify_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertIn("--app-name=Mercury", lines[0])
+            self.assertIn("--icon=system-software-install", lines[0])
+            self.assertIn("Default apps ready", lines[0])
+            self.assertIn("Your preinstalled applications are ready to use.", lines[0])
+
+            proc = subprocess.run(
+                ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(len(notify_log.read_text(encoding="utf-8").splitlines()), 1)
+
+            stamp.write_text("hash-two\n", encoding="utf-8")
+            proc = subprocess.run(
+                ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(seen.read_text(encoding="utf-8"), "hash-two\n")
+            self.assertEqual(len(notify_log.read_text(encoding="utf-8").splitlines()), 2)
+
+
 class TestStaticConfigInvariants(unittest.TestCase):
+    def test_session_shell_scripts_have_valid_bash_syntax(self) -> None:
+        for script in (
+            LIBEXEC / "greetd-session",
+            LIBEXEC / "flatpak-notify",
+            REPO_ROOT / "files/secure-boot/mercury-secure-boot",
+        ):
+            with self.subTest(script=script):
+                subprocess.run(["bash", "-n", str(script)], check=True)
+
+    def test_secure_boot_enroll_supports_yes_and_rejects_unknown_options(self) -> None:
+        script = REPO_ROOT / "files/secure-boot/mercury-secure-boot"
+        text = script.read_text(encoding="utf-8")
+        self.assertIn("--yes | -y) yes=1", text)
+        self.assertIn(
+            '[ "$yes" -eq 1 ] || [ -t 0 ] || die "interactive terminal required"',
+            text,
+        )
+        self.assertIn('if [ "$yes" -ne 1 ]; then', text)
+
+        proc = subprocess.run(
+            ["bash", str(script), "enroll", "--definitely-unknown"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("unknown enroll option: --definitely-unknown", proc.stderr)
+
+    def test_triton_niri_configs_spawn_installer_and_oobe(self) -> None:
+        greetd_dir = REPO_ROOT / "files/system/shared/usr/share/mercury/greetd"
+        for name, subcmd, journal_tag in (
+            ("triton-live-niri.kdl", "installer", "mercury-installer"),
+            ("triton-oobe-niri.kdl", "oobe", "mercury-oobe"),
+        ):
+            text = (greetd_dir / name).read_text(encoding="utf-8")
+            self.assertIn("spawn-sh-at-startup", text)
+            self.assertIn(f"/usr/bin/triton {subcmd}", text)
+            self.assertIn(r'touch \"$TRITON_SETUP_FAILED\"', text)
+            self.assertIn(f"systemd-cat -t {journal_tag}", text)
+            self.assertIn("skip-at-startup", text)
+            self.assertIn("hot-corners", text)
+            self.assertIn('background-color "#000000"', text)
+            self.assertIn("binds", text)
+
+    def test_flatpak_notify_user_units_match_update_notify_enablement(self) -> None:
+        user_dir = REPO_ROOT / "files/system/shared/usr/lib/systemd/user"
+        path_unit = (user_dir / "mercury-flatpak-notify.path").read_text(encoding="utf-8")
+        service = (user_dir / "mercury-flatpak-notify.service").read_text(encoding="utf-8")
+        overlay = (REPO_ROOT / "elements/system/overlay-shared.bst").read_text(encoding="utf-8")
+        self.assertIn("PathChanged=/var/lib/mercury/flatpak-preinstall.stamp", path_unit)
+        self.assertNotIn("PathExists=", path_unit)
+        self.assertIn("WantedBy=default.target", path_unit)
+        self.assertIn("Type=oneshot", service)
+        self.assertIn("ExecStart=/usr/libexec/mercury/flatpak-notify", service)
+        self.assertIn("default.target.wants/mercury-flatpak-notify.path", overlay)
+        self.assertIn("flatpak-notify", overlay)
+
     def test_homed_conf_uses_subvolume(self) -> None:
         conf = (
             REPO_ROOT

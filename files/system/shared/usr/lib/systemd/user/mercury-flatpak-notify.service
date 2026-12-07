@@ -1,0 +1,7 @@
+[Unit]
+Description=Tell the user default Flatpak applications are ready
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/mercury/flatpak-notify
