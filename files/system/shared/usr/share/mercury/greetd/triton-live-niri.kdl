@@ -1,0 +1,28 @@
+spawn-sh-at-startup "(/usr/bin/triton installer || touch \"$TRITON_SETUP_FAILED\") 2>&1 | systemd-cat -t mercury-installer; niri msg action quit --skip-confirmation"
+
+hotkey-overlay {
+    skip-at-startup
+}
+
+input {
+    keyboard {
+        numlock
+    }
+    touchpad {
+        tap
+        natural-scroll
+    }
+}
+
+gestures {
+    hot-corners {
+        off
+    }
+}
+
+layout {
+    background-color "#000000"
+}
+
+binds {
+}

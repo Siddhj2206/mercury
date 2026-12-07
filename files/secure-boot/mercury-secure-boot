@@ -3,7 +3,7 @@
 #
 #   mercury-secure-boot enroll   Install the shim chain on the ESP, add a
 #                               firmware boot entry, and queue the Mercury key
-#                               for MOK enrollment. Interactive.
+#                               for MOK enrollment. Interactive unless --yes.
 #   mercury-secure-boot update   Refresh the ESP copies from /usr when they
 #                               differ. No-op until enroll has run. Runs at
 #                               boot from mercury-secure-boot-update.service.
@@ -578,9 +578,18 @@ confirm() {
 }
 
 cmd_enroll() {
+    local yes=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --yes | -y) yes=1 ;;
+            *) die "unknown enroll option: $1" ;;
+        esac
+        shift
+    done
+
     need_root
     [ -d /sys/firmware/efi ] || die "this system did not boot with UEFI"
-    [ -t 0 ] || die "interactive terminal required"
+    [ "$yes" -eq 1 ] || [ -t 0 ] || die "interactive terminal required"
     for f in "$src/shimx64.efi" "$src/mmx64.efi" "$cert" "$sdboot"; do
         [ -f "$f" ] || die "missing $f; this image is not signed for Secure Boot"
     done
@@ -611,7 +620,9 @@ EOF
         echo "Warning: this system has hibernation configured (resume=), which lockdown blocks."
     fi
     echo
-    confirm "Continue?" || exit 1
+    if [ "$yes" -ne 1 ]; then
+        confirm "Continue?" || exit 1
+    fi
 
     install_files "$esp"
     add_boot_entry "$esp"
@@ -646,13 +657,16 @@ EOF
 }
 
 case "${1:-}" in
-    enroll) cmd_enroll ;;
+    enroll)
+        shift
+        cmd_enroll "$@"
+        ;;
     update) cmd_update ;;
     status) cmd_status ;;
     check) cmd_check ;;
     reseal) cmd_reseal ;;
     *)
-        echo "usage: mercury-secure-boot enroll|update|status|check|reseal" >&2
+        echo "usage: mercury-secure-boot enroll [--yes]|update|status|check|reseal" >&2
         exit 2
         ;;
 esac

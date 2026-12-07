@@ -86,6 +86,28 @@ def find_luks_devices(runner=subprocess.run) -> list[str]:
     return devices
 
 
+def _run_checked(
+    cmd: list[str],
+    *,
+    runner=subprocess.run,
+    env: dict[str, str] | None = None,
+) -> None:
+    kwargs: dict[str, object] = {
+        "check": True,
+        "capture_output": True,
+        "text": True,
+    }
+    if env is not None:
+        kwargs["env"] = env
+    try:
+        runner(cmd, **kwargs)
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()
+        if detail:
+            raise OobeFinishError(f"{cmd[0]} failed: {detail}") from exc
+        raise OobeFinishError(f"{cmd[0]} failed with exit status {exc.returncode}") from exc
+
+
 def enroll_tpm2(
     passphrase: bytes | None,
     pcrs: str = "7",
@@ -104,14 +126,14 @@ def enroll_tpm2(
 
     enrolled: list[str] = []
     for dev in luks_devs:
-        runner(
+        _run_checked(
             [
                 "systemd-cryptenroll",
                 "--tpm2-device=auto",
                 f"--tpm2-pcrs={pcrs}",
                 dev,
             ],
-            check=True,
+            runner=runner,
             env=env,
         )
         enrolled.append(dev)
@@ -124,7 +146,7 @@ def enroll_secure_boot(
 ) -> bool:
     if not helper.is_file():
         raise OobeFinishError(f"Secure Boot helper not found at {helper}")
-    runner([str(helper), "enroll"], check=True)
+    _run_checked([str(helper), "enroll", "--yes"], runner=runner)
     return True
 
 

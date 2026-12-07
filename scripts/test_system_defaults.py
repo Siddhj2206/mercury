@@ -25,6 +25,10 @@ class SystemDefaultsTests(unittest.TestCase):
         text = (ROOT / "elements/system/overlay-shared.bst").read_text()
         self.assertIn("default.target.wants/oo7-daemon.service", text)
 
+    def test_flatpak_notify_path_enabled_in_user_default_target(self):
+        text = (ROOT / "elements/system/overlay-shared.bst").read_text()
+        self.assertIn("default.target.wants/mercury-flatpak-notify.path", text)
+
     def test_zram_setup_avoids_external_awk(self):
         text = (ROOT / "files/system/shared/usr/libexec/mercury/zram-setup").read_text()
         self.assertNotIn("awk", text)
