@@ -246,6 +246,7 @@ config:
     install -Dm644 /dev/null "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-greeter.conf"
     cat > "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-greeter.conf" <<'EOF'
     d /var/lib/greeter 0755 greeter greeter -
+    d /var/lib/triton-greeter 2775 root wheel -
     EOF
   # PAM: support both systemd-homed and traditional /etc/passwd users.
   # Jump-rule auth ensures pam_oo7.so always runs after a successful auth to
@@ -270,7 +271,7 @@ config:
     -session   optional   pam_systemd_home.so
     session    required   pam_unix.so
     session    optional   pam_systemd.so
-    session    optional   pam_oo7.so
+    session    optional   pam_oo7.so auto_start
     EOF
   - |
     install -Dm644 /dev/null "%{install-root}%{sysconfdir}/greetd/pam_env.conf"

@@ -4,7 +4,7 @@ sources:
 - kind: git_repo
   url: github:Siddhj2206/nx.git
   track: main
-  ref: 57e9d44541a122b585245b62f435894dc65fd498
+  ref: 94b7587766cb2c0fbc674d7e72fcf6a9f6a125a2
 
 # Generated from Cargo.lock by scripts/generate_cargo_sources.py.
 - kind: cargo2

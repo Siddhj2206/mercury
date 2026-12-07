@@ -48,6 +48,22 @@ class SystemDefaultsTests(unittest.TestCase):
         self.assertIn("</accept>", nerd_fonts)
         self.assertNotRegex(nerd_fonts, r"\bsed\b")
 
+    def test_greetd_pam_oo7_auto_start_and_triton_greeter_dir(self):
+        greetd = (ROOT / "elements/desktop/greetd.bst").read_text()
+        self.assertIn("session    optional   pam_oo7.so auto_start", greetd)
+        self.assertIn("d /var/lib/triton-greeter 2775 root wheel -", greetd)
+
+    def test_ghostty_and_flatpak_dynamic_theme_defaults(self):
+        ghostty = (ROOT / "files/system/desktop/usr/share/mercury/ghostty/base.conf").read_text()
+        self.assertIn("config-file = ?~/.config/ghostty/themes/triton", ghostty)
+        flatpak = (ROOT / "files/system/desktop/usr/share/mercury/flatpak-overrides/global").read_text()
+        self.assertIn("xdg-config/kdeglobals:ro", flatpak)
+
+    def test_etc_shells_includes_usr_bin_bash(self):
+        stack = (ROOT / "elements/oci/layers/mercury-stack.bst").read_text()
+        self.assertIn("/usr/bin/bash", stack)
+        self.assertIn("/etc/shells", stack)
+
 
 if __name__ == "__main__":
     unittest.main()
