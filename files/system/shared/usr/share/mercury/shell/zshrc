@@ -1,0 +1,32 @@
+# Mercury interactive zsh defaults.
+[[ -o interactive ]] || return
+if [[ -n "${__MERCURY_ZSHRC_LOADED:-}" ]]; then
+    return
+fi
+__MERCURY_ZSHRC_LOADED=1
+
+if [ -r /usr/share/mercury/shell/path.sh ]; then
+    . /usr/share/mercury/shell/path.sh
+fi
+
+if [ -r /etc/profile.d/nx.sh ]; then
+    . /etc/profile.d/nx.sh
+fi
+
+if [ -n "${NX_CURRENT:-}" ] && [ -d "${NX_CURRENT}/share/zsh/site-functions" ]; then
+    fpath=("${NX_CURRENT}/share/zsh/site-functions" $fpath)
+fi
+
+autoload -Uz compinit
+compinit
+
+setopt COMPLETE_IN_WORD APPEND_HISTORY SHARE_HISTORY HIST_IGNORE_DUPS
+HISTFILE="${HOME}/.zsh_history"
+HISTSIZE=10000
+SAVEHIST=20000
+
+alias ls='ls --color=auto'
+
+if [ -r /usr/share/mercury/shell/interactive.sh ]; then
+    . /usr/share/mercury/shell/interactive.sh zsh
+fi

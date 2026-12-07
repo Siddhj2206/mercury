@@ -1,0 +1,4 @@
+# System-wide interactive zsh configuration.
+if [ -r /usr/share/mercury/shell/zshrc ]; then
+    . /usr/share/mercury/shell/zshrc
+fi

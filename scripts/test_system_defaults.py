@@ -1,6 +1,11 @@
 """Regression tests for Mercury system defaults, services, and packaging."""
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -63,10 +68,235 @@ class SystemDefaultsTests(unittest.TestCase):
         flatpak = (ROOT / "files/system/desktop/usr/share/mercury/flatpak-overrides/global").read_text()
         self.assertIn("xdg-config/kdeglobals:ro", flatpak)
 
-    def test_etc_shells_includes_usr_bin_bash(self):
+    def test_etc_shells_includes_usr_bin_bash_and_fish(self):
         stack = (ROOT / "elements/oci/layers/mercury-stack.bst").read_text()
         self.assertIn("/usr/bin/bash", stack)
+        self.assertIn("/usr/bin/fish", stack)
         self.assertIn("/etc/shells", stack)
+        self.assertIn("freedesktop-sdk.bst:components/shadow.bst", stack)
+        self.assertNotIn("freedesktop-sdk.bst:vm/config/useradd-default.bst", stack)
+
+    def test_fish_is_packaged_and_default_user_shell(self):
+        deps = (ROOT / "elements/deps.bst").read_text()
+        self.assertIn("gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/fish.bst", deps)
+        useradd = (ROOT / "files/system/shared/etc/default/useradd").read_text()
+        self.assertIn("SHELL=/usr/bin/fish", useradd)
+
+    def test_space_wallpapers_and_triton_default_wiring(self):
+        bg_dir = ROOT / "files/system/desktop/usr/share/backgrounds/mercury"
+        img = bg_dir / "cosmic-cliffs.jpg"
+        self.assertTrue(img.is_file(), f"missing wallpaper {img}")
+        data = img.read_bytes()
+        self.assertGreater(len(data), 10_000)
+        self.assertEqual(data[:2], b"\xff\xd8", "cosmic-cliffs.jpg is not a JPEG")
+        self.assertFalse((bg_dir / "saturn-eclipse.jpg").exists())
+
+        license_text = (
+            ROOT / "files/system/desktop/usr/share/licenses/mercury-wallpapers/LICENSE.txt"
+        ).read_text()
+        self.assertIn("cosmic-cliffs.jpg", license_text)
+        self.assertNotIn("saturn-eclipse.jpg", license_text)
+        self.assertIn("Public Domain", license_text)
+
+        expected_path = "/usr/share/backgrounds/mercury/cosmic-cliffs.jpg"
+        self.assertEqual(
+            (ROOT / "files/system/desktop/usr/share/mercury/triton/default-wallpaper").read_text().strip(),
+            expected_path,
+        )
+        overlay = (ROOT / "elements/system/overlay-desktop.bst").read_text()
+        self.assertIn("/usr/share/mercury/triton/default-wallpaper", overlay)
+        self.assertIn("/etc/skel/.local/state/triton/wallpaper", overlay)
+        self.assertIn("L /var/lib/triton-greeter/wallpaper - - - - %s", overlay)
+
+        user_tmpfiles = (
+            ROOT / "files/system/desktop/usr/share/user-tmpfiles.d/mercury-wallpaper.conf"
+        ).read_text()
+        self.assertIn("C %S/triton/wallpaper", user_tmpfiles)
+        self.assertIn("/usr/share/mercury/triton/default-wallpaper", user_tmpfiles)
+
+    def test_shell_configs_syntax_and_tool_hooks(self):
+        bash_files = [
+            ROOT / "files/system/shared/etc/profile",
+            ROOT / "files/system/shared/etc/bashrc",
+            ROOT / "files/system/shared/usr/share/mercury/shell/path.sh",
+            ROOT / "files/system/shared/usr/share/mercury/shell/interactive.sh",
+            ROOT / "files/system/shared/usr/share/mercury/shell/bashrc",
+            ROOT / "files/system/shared/etc/skel/.profile",
+            ROOT / "files/system/shared/etc/skel/.bashrc",
+            ROOT / "files/system/shared/usr/libexec/mercury/nx-preinstall",
+        ]
+        for path in bash_files:
+            with self.subTest(path=path):
+                subprocess.run(["bash", "-n", str(path)], check=True)
+
+        for posix_path in (
+            ROOT / "files/system/shared/etc/profile",
+            ROOT / "files/system/shared/etc/skel/.profile",
+            ROOT / "files/system/shared/usr/share/mercury/shell/path.sh",
+            ROOT / "files/system/shared/usr/share/mercury/shell/interactive.sh",
+        ):
+            subprocess.run(["sh", "-n", str(posix_path)], check=True)
+
+        fish_files = [
+            ROOT / "files/system/shared/usr/share/fish/vendor_conf.d/zz-mercury.fish",
+            ROOT / "files/system/shared/etc/skel/.config/fish/config.fish",
+        ]
+        if shutil.which("fish"):
+            for path in fish_files:
+                with self.subTest(path=path):
+                    subprocess.run(["fish", "-n", str(path)], check=True)
+
+        fish_conf = fish_files[0].read_text()
+        shared_interactive = (
+            ROOT / "files/system/shared/usr/share/mercury/shell/interactive.sh"
+        ).read_text()
+        bash_conf = (ROOT / "files/system/shared/usr/share/mercury/shell/bashrc").read_text()
+        zsh_conf = (ROOT / "files/system/shared/usr/share/mercury/shell/zshrc").read_text()
+
+        for tool in ("starship", "zoxide", "atuin", "eza", "mise"):
+            self.assertIn(tool, fish_conf)
+            self.assertIn(tool, shared_interactive)
+
+        self.assertLess(
+            shared_interactive.index("starship init"),
+            shared_interactive.index("atuin init"),
+        )
+        self.assertLess(
+            shared_interactive.index("zoxide init"),
+            shared_interactive.index("atuin init"),
+        )
+        self.assertIn("/usr/share/mercury/shell/interactive.sh bash", bash_conf)
+        self.assertIn("/usr/share/mercury/shell/interactive.sh zsh", zsh_conf)
+
+        # Ensure skel, /etc, and user-tmpfiles.d wire shared configs cleanly
+        profile = (ROOT / "files/system/shared/etc/profile").read_text()
+        self.assertIn("/usr/share/mercury/shell/path.sh", profile)
+        self.assertIn(". /etc/bashrc", profile)
+        self.assertIn("/usr/share/mercury/shell/bashrc", (ROOT / "files/system/shared/etc/bashrc").read_text())
+        self.assertIn("/etc/bashrc", (ROOT / "files/system/shared/etc/skel/.bashrc").read_text())
+        self.assertIn("/usr/share/mercury/shell/zshrc", (ROOT / "files/system/shared/etc/zshrc").read_text())
+        self.assertIn("/usr/share/mercury/shell/zshrc", (ROOT / "files/system/shared/etc/skel/.zshrc").read_text())
+        self.assertIn("/etc/profile.d/nx.sh", (ROOT / "files/system/shared/etc/zprofile").read_text())
+
+        shell_tmpfiles = (
+            ROOT / "files/system/shared/usr/share/user-tmpfiles.d/mercury-shell.conf"
+        ).read_text()
+        for entry in (
+            "C %h/.profile 0644 - - - /etc/skel/.profile",
+            "C %h/.bashrc 0644 - - - /etc/skel/.bashrc",
+            "C %h/.zshrc 0644 - - - /etc/skel/.zshrc",
+            "C %h/.config/fish/config.fish 0644 - - - /etc/skel/.config/fish/config.fish",
+        ):
+            self.assertIn(entry, shell_tmpfiles)
+
+        # nx.fish must keep $NX_CURRENT/bin on PATH even before first preinstall creates it
+        nx_bst = (ROOT / "elements/system/nx.bst").read_text()
+        self.assertIn('set -gx --append PATH "$NX_CURRENT/bin"', nx_bst)
+        self.assertIn('set -g --append fish_complete_path "$NX_CURRENT/share/fish/vendor_completions.d"', nx_bst)
+        self.assertNotIn("fish_add_path", nx_bst)
+
+    def test_nx_preinstall_manifest_units_and_overlay(self):
+        manifest = tomllib.loads(
+            (ROOT / "files/oci/mercury-nx/preinstall.d/mercury.toml").read_text()
+        )
+        self.assertEqual(manifest.get("packages"), ["starship", "atuin", "zoxide", "eza"])
+
+        nx_preinstall_bst = (ROOT / "elements/system/nx-preinstall.bst").read_text()
+        self.assertIn("build-tools/sandbox-tools.bst", nx_preinstall_bst)
+
+        system_deps = (ROOT / "elements/system/deps.bst").read_text()
+        self.assertIn("- system/nx-preinstall.bst", system_deps)
+
+        overlay = (ROOT / "elements/system/overlay-shared.bst").read_text()
+        self.assertIn("timers.target.wants/mercury-nx-preinstall.timer", overlay)
+        self.assertIn("nx-preinstall", overlay)
+
+        service = (
+            ROOT / "files/system/shared/usr/lib/systemd/user/mercury-nx-preinstall.service"
+        ).read_text()
+        timer = (
+            ROOT / "files/system/shared/usr/lib/systemd/user/mercury-nx-preinstall.timer"
+        ).read_text()
+        for unit in (service, timer):
+            self.assertIn("ConditionUser=!@system", unit)
+            self.assertIn("ConditionKernelCommandLine=!mercury.live=1", unit)
+
+    def test_nx_preinstall_helper_behavior(self):
+        helper = ROOT / "files/system/shared/usr/libexec/mercury/nx-preinstall"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fake_bin = root / "bin"
+            store = root / "store"
+            data = root / "nx-data"
+            fake_bin.mkdir()
+            store.mkdir()
+            data.mkdir()
+
+            nx_log = root / "nx.log"
+            notify_log = root / "notify.log"
+
+            fake_nx = fake_bin / "nx"
+            fake_nx.write_text(
+                """#!/bin/sh
+if [ "$1" = "preinstall" ] && [ "$2" = "--help" ]; then
+    [ "${NX_HAS_PREINSTALL:-1}" = 1 ] && exit 0 || exit 2
+fi
+printf '%s\\n' "$*" >> "$NX_LOG"
+if [ "${NX_CREATE_GEN:-0}" != 0 ]; then
+    ln -sfn "generations/${NX_CREATE_GEN}" "${NX_DATA_DIR}/current"
+fi
+""",
+                encoding="utf-8",
+            )
+            fake_nx.chmod(0o755)
+
+            fake_notify = fake_bin / "notify-send"
+            fake_notify.write_text(
+                """#!/bin/sh
+printf '%s\\n' "$*" >> "$NOTIFY_LOG"
+[ "${NOTIFY_FAILS:-0}" = 1 ] && exit 1
+exit 0
+""",
+                encoding="utf-8",
+            )
+            fake_notify.chmod(0o755)
+
+            base_env = {
+                "PATH": f"{fake_bin}:/usr/bin:/bin",
+                "HOME": str(root / "home"),
+                "NX_STORE": str(store),
+                "NX_DATA_DIR": str(data),
+                "NX_LOG": str(nx_log),
+                "NOTIFY_LOG": str(notify_log),
+            }
+
+            # 1. Older nx without `nx preinstall` skips cleanly.
+            env = {**base_env, "NX_HAS_PREINSTALL": "0", "NX_CREATE_GEN": "1"}
+            subprocess.run(["bash", str(helper)], env=env, check=True)
+            self.assertFalse(nx_log.exists())
+            self.assertFalse(notify_log.exists())
+
+            # 2. First real preinstall updates `current` and sends notification.
+            env = {**base_env, "NX_HAS_PREINSTALL": "1", "NX_CREATE_GEN": "1"}
+            subprocess.run(["bash", str(helper)], env=env, check=True)
+            self.assertEqual(nx_log.read_text().splitlines(), ["preinstall"])
+            self.assertEqual(len(notify_log.read_text().splitlines()), 1)
+            self.assertIn("Shell tools ready", notify_log.read_text())
+
+            # 3. No-op run leaves `current` unchanged and sends no extra notification.
+            subprocess.run(["bash", str(helper)], env=env, check=True)
+            self.assertEqual(len(nx_log.read_text().splitlines()), 2)
+            self.assertEqual(len(notify_log.read_text().splitlines()), 1)
+
+            # 4. Failing notify-send never fails the unit.
+            env = {
+                **base_env,
+                "NX_HAS_PREINSTALL": "1",
+                "NX_CREATE_GEN": "2",
+                "NOTIFY_FAILS": "1",
+            }
+            subprocess.run(["bash", str(helper)], env=env, check=True)
+            self.assertEqual(len(notify_log.read_text().splitlines()), 2)
 
     def test_default_adwaita_cursor_theme(self):
         index = (ROOT / "files/system/desktop/usr/share/icons/default/index.theme").read_text()

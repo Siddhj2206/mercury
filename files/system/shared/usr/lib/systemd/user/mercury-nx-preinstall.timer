@@ -1,0 +1,14 @@
+# Fifteen seconds after user login, then every 15 minutes so any newly added
+# preinstalls or post-OOBE Wi-Fi connections converge automatically. Once
+# applied, `nx preinstall` exits immediately with zero network traffic.
+[Unit]
+Description=Preinstall Mercury's default nx tools
+ConditionUser=!@system
+ConditionKernelCommandLine=!mercury.live=1
+
+[Timer]
+OnStartupSec=15s
+OnUnitInactiveSec=15min
+
+[Install]
+WantedBy=timers.target

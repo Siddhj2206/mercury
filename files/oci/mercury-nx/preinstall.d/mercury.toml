@@ -1,0 +1,8 @@
+# Default shell CLI tools preinstalled into each user's nx profile after login.
+# Managed via `nx preinstall`; any package removed with `nx remove` stays removed.
+packages = [
+  "starship",
+  "atuin",
+  "zoxide",
+  "eza",
+]

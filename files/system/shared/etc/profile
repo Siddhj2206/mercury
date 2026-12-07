@@ -1,0 +1,23 @@
+# System-wide POSIX profile for login shells.
+if [ -r /usr/share/mercury/shell/path.sh ]; then
+    . /usr/share/mercury/shell/path.sh
+fi
+
+for i in /etc/profile.d/*.sh; do
+    if [ -r "${i}" ]; then
+        . "${i}"
+    fi
+done
+unset i
+
+if [ -n "${BASH_VERSION:-}" ]; then
+    case $- in
+    *i*)
+        : "${PS1:=[\u@\h \W]\$ }"
+        export PS1
+        if [ ! -r "${HOME:-}/.bashrc" ] && [ -r /etc/bashrc ]; then
+            . /etc/bashrc
+        fi
+        ;;
+    esac
+fi

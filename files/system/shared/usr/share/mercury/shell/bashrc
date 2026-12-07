@@ -1,0 +1,10 @@
+# Mercury interactive bash defaults.
+[[ $- == *i* ]] || return
+if [[ -n "${__MERCURY_BASHRC_LOADED:-}" ]]; then
+    return
+fi
+__MERCURY_BASHRC_LOADED=1
+
+if [ -r /usr/share/mercury/shell/interactive.sh ]; then
+    . /usr/share/mercury/shell/interactive.sh bash
+fi

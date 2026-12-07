@@ -1,0 +1,14 @@
+# Preinstalls /usr/share/nx/preinstall.d/*.toml CLI tools into the user's nx
+# profile after login. Started by its timer so login never blocks on network.
+[Unit]
+Description=Preinstall Mercury's default nx tools
+ConditionUser=!@system
+ConditionKernelCommandLine=!mercury.live=1
+ConditionPathIsDirectory=/usr/share/nx/preinstall.d
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/mercury/nx-preinstall
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=20
