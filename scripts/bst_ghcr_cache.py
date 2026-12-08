@@ -63,7 +63,6 @@ from buildstream._protos.build.bazel.remote.execution.v2 import (
     remote_execution_pb2_grpc as re_grpc,
 )
 from buildstream._protos.build.bazel.semver import semver_pb2
-from buildstream._protos.buildstream.v2 import artifact_pb2
 from buildstream._protos.google.bytestream import bytestream_pb2, bytestream_pb2_grpc
 from buildstream._protos.google.rpc import code_pb2, status_pb2
 
@@ -339,11 +338,7 @@ class PackCache:
             channel = grpc.secure_channel(target, grpc.ssl_channel_credentials())
         else:
             channel = grpc.insecure_channel(target)
-        return (
-            url,
-            remote_asset_pb2_grpc.FetchStub(channel),
-            re_grpc.ContentAddressableStorageStub(channel),
-        )
+        return url, remote_asset_pb2_grpc.FetchStub(channel)
 
     def _lock(self, tag: str) -> threading.Lock:
         with self.locks_lock:
@@ -354,91 +349,26 @@ class PackCache:
             with self.used_lock, open(self.used_log, "a") as f:
                 f.write(tag + "\n")
 
-    @staticmethod
-    def _upstream_blobs_present(
-        cas: re_grpc.ContentAddressableStorageStub, digests: list[re_pb2.Digest]
-    ) -> bool:
-        seen: set[tuple[str, int]] = set()
-        unique: list[re_pb2.Digest] = []
-        for d in digests:
-            if d.size_bytes and (d.hash, d.size_bytes) not in seen:
-                seen.add((d.hash, d.size_bytes))
-                unique.append(d)
-        for i in range(0, len(unique), 1000):
-            resp = cas.FindMissingBlobs(
-                re_pb2.FindMissingBlobsRequest(blob_digests=unique[i : i + 1000]),
-                timeout=60,
-            )
-            if resp.missing_blob_digests:
-                return False
-        return True
-
-    @classmethod
-    def _upstream_tree_present(
-        cls, cas: re_grpc.ContentAddressableStorageStub, root: re_pb2.Digest
-    ) -> bool:
-        if not root.size_bytes:
-            return True
-        file_digests: list[re_pb2.Digest] = []
-        for page in cas.GetTree(re_pb2.GetTreeRequest(root_digest=root), timeout=60):
-            for directory in page.directories:
-                for f in directory.files:
-                    if f.digest.size_bytes:
-                        file_digests.append(f.digest)
-        return cls._upstream_blobs_present(cas, file_digests)
-
-    @classmethod
-    def _upstream_artifact_complete(
-        cls, cas: re_grpc.ContentAddressableStorageStub, kind: str, root: re_pb2.Digest
-    ) -> bool:
-        if not cls._upstream_blobs_present(cas, [root]):
-            return False
-        if kind == "directory":
-            return cls._upstream_tree_present(cas, root)
-        read = cas.BatchReadBlobs(re_pb2.BatchReadBlobsRequest(digests=[root]), timeout=60)
-        if not read.responses or read.responses[0].status.code != code_pb2.OK:
-            return False
-        artifact = artifact_pb2.Artifact.FromString(read.responses[0].data)
-        extra = [
-            d
-            for d in (
-                artifact.public_data,
-                artifact.low_diversity_meta,
-                artifact.high_diversity_meta,
-                *(log.digest for log in artifact.logs),
-            )
-            if d.size_bytes
-        ]
-        if extra and not cls._upstream_blobs_present(cas, extra):
-            return False
-        if artifact.HasField("files") and artifact.files.size_bytes:
-            return cls._upstream_tree_present(cas, artifact.files)
-        return True
-
     def upstream_has(self, uris: list[str], kind: str) -> bool:
-        for url, fetch_stub, cas_stub in self.upstreams:
+        # BuildStream pushes [strong_uri, weak_uri]. Query only uris[0] (the
+        # strong key): FetchBlob returns OK if *any* URI in the request exists,
+        # so passing both lets an unrelated upstream artifact with the same weak
+        # key fool us into skipping the push of a strong key upstream lacks.
+        strong = [uris[0]]
+        for url, stub in self.upstreams:
             try:
                 if kind == "blob":
-                    resp = fetch_stub.FetchBlob(remote_asset_pb2.FetchBlobRequest(uris=uris), timeout=60)
-                    root = resp.blob_digest
+                    resp = stub.FetchBlob(remote_asset_pb2.FetchBlobRequest(uris=strong), timeout=60)
                 else:
-                    resp = fetch_stub.FetchDirectory(
-                        remote_asset_pb2.FetchDirectoryRequest(uris=uris), timeout=60
+                    resp = stub.FetchDirectory(
+                        remote_asset_pb2.FetchDirectoryRequest(uris=strong), timeout=60
                     )
-                    root = resp.root_directory_digest
-                if resp.status.code != code_pb2.OK:
-                    continue
-                if self._upstream_artifact_complete(cas_stub, kind, root):
-                    return True
-                LOG.info(
-                    "upstream %s has dangling metadata for %s (missing CAS blobs); will cache",
-                    url,
-                    uris[0][:120],
-                )
             except grpc.RpcError as e:
                 if e.code() != grpc.StatusCode.NOT_FOUND:
                     LOG.warning("upstream %s: %s", url, e.code().name)
                 continue
+            if resp.status.code == code_pb2.OK:
+                return True
         return False
 
     def fetch(self, uris: list[str], kind: str) -> tuple[str, re_pb2.Digest] | None:
