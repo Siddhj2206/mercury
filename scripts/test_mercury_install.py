@@ -306,7 +306,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(events[-1], {
             "event": "complete", "percent": 100, "disk": "/dev/vda", "encrypted": encrypted,
             "esp_part": esp, "root_part": root, "luks_uuid": "luks-uuid" if encrypted else None,
-            "root_uuid": "root-uuid", "target_imgref": "ghcr.io/siddhj2206/mercury:latest",
+            "root_uuid": "root-uuid", "target_imgref": "ghcr.io/projectsolstice/mercury:latest",
             "wifi_profiles_copied": 1,
         })
         self.assertIn(("wipefs", "-a", "/dev/vda"), commands)
@@ -322,7 +322,7 @@ class InstallTests(unittest.TestCase):
         kargs.extend(("--karg", "quiet", "--karg", "loglevel=3"))
         self.assertIn((
             "bootc", "install", "to-filesystem", "--source-imgref", f"oci:{self.source}:latest",
-            "--target-imgref", "ghcr.io/siddhj2206/mercury:latest", "--bootloader", "systemd",
+            "--target-imgref", "ghcr.io/projectsolstice/mercury:latest", "--bootloader", "systemd",
             "--skip-fetch-check", "--skip-finalize", *kargs, str(self.mnt),
         ), commands)
         self.assertIn(("bootc", "install", "mount", "--sysroot", str(self.mnt),

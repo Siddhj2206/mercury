@@ -113,7 +113,7 @@ cache-proxy action="start":
         -v "${HOME}/.cache/buildstream:/bstcache:ro" \
         -v "${store}:/store" \
         -v "{{justfile_directory()}}/scripts:/scripts:ro" \
-        -e CACHE_REPO="${CACHE_REPO:-ghcr.io/siddhj2206/mercury-bst-cache}" \
+        -e CACHE_REPO="${CACHE_REPO:-ghcr.io/projectsolstice/mercury-bst-cache}" \
         -e CACHE_PUSH="${CACHE_PUSH:-0}" \
         -e REGISTRY_USER -e REGISTRY_TOKEN -e CACHE_SOURCE \
         -e UPSTREAMS="https://gbm.gnome.org:11003,https://cache.freedesktop-sdk.io:11001" \
@@ -166,7 +166,7 @@ secure-boot-keygen kind="release":
     prompt = no
     x509_extensions = ext
     [dn]
-    O = siddhj2206
+    O = Project Solstice
     OU = Mercury
     CN = $cn
     [ext]
@@ -537,7 +537,7 @@ install-test $base_dir=base_dir:
             --allow-loop \
             --generic-image \
             --source-imgref "containers-storage:localhost/${REF}" \
-            --target-imgref ghcr.io/siddhj2206/mercury:latest \
+            --target-imgref ghcr.io/projectsolstice/mercury:latest \
             --no-wifi-handoff \
             --extra-karg console=ttyS0 \
             --extra-karg ignore_loglevel \
@@ -568,7 +568,7 @@ install-test $base_dir=base_dir:
                 --encrypt \
                 --passphrase-fd 3 \
                 --source-imgref "containers-storage:localhost/'"$REF"'" \
-                --target-imgref ghcr.io/siddhj2206/mercury:latest \
+                --target-imgref ghcr.io/projectsolstice/mercury:latest \
                 --no-wifi-handoff \
                 --json
         '
@@ -1264,9 +1264,9 @@ sbom:
             done
             buildstream-sbom "${ELEMENT}" \
                 --spdx-name "${SPDX_NAME}" \
-                --spdx-namespace "https://github.com/siddhj2206/mercury/sbom/${GIT_SHA}" \
+                --spdx-namespace "https://github.com/projectsolstice/mercury/sbom/${GIT_SHA}" \
                 --spdx-creator "Tool: buildstream-sbom" \
-                --spdx-creator "Organization: siddhj2206" \
+                --spdx-creator "Organization: Project Solstice" \
                 --deps all \
                 --option secure_boot_signing true \
                 --output "/src/${OUTFILE}"
@@ -1282,7 +1282,7 @@ sbom:
 # Verify the cosign keyless signature for a pushed image — same check CI
 # runs after signing. Requires: cosign.
 # Usage: just verify                            (defaults to :latest)
-#        just verify ghcr.io/siddhj2206/mercury:2026.11.22
+#        just verify ghcr.io/projectsolstice/mercury:2026.11.22
 [group('check')]
 [doc('Verify the cosign signature of a published image')]
 verify image_ref="":
@@ -1290,14 +1290,14 @@ verify image_ref="":
     set -euo pipefail
 
     IMAGE="{{image_ref}}"
-    [ -z "$IMAGE" ] && IMAGE="ghcr.io/siddhj2206/mercury:latest"
+    [ -z "$IMAGE" ] && IMAGE="ghcr.io/projectsolstice/mercury:latest"
 
     echo "==> Verifying cosign signature for: ${IMAGE}"
     # Exact identity: only build.yml on main may have signed. GitHub keeps
     # owner capitalisation in the cert; match case-insensitively.
     cosign verify \
         --certificate-identity-regexp \
-            '(?i)^https://github\.com/siddhj2206/mercury/\.github/workflows/build\.yml@refs/heads/main$' \
+            '(?i)^https://github\.com/projectsolstice/mercury/\.github/workflows/build\.yml@refs/heads/main$' \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com \
         "${IMAGE}" && echo "PASS: signature valid"
 

@@ -19,7 +19,7 @@ in signing builds). Artifacts an upstream cache (gbm.gnome.org, cache.freedeskto
 serves are never uploaded, so the repository holds only what Mercury builds.
 
 Environment:
-  CACHE_REPO      registry/repository, e.g. ghcr.io/siddhj2206/mercury-bst-cache
+  CACHE_REPO      registry/repository, e.g. ghcr.io/projectsolstice/mercury-bst-cache
   REGISTRY_USER   registry user (optional; anonymous pulls work for public repos)
   REGISTRY_TOKEN  registry token or password (required with CACHE_PUSH=1)
   CACHE_PUSH      1 to accept pushes; anything else serves reads only

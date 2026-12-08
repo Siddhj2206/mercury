@@ -94,7 +94,7 @@ def api(method: str, path: str, token: str) -> tuple[object, dict]:
 def list_versions(owner: str, package: str, token: str) -> list[dict]:
     versions, page = [], 1
     while True:
-        batch, _ = api("GET", f"/users/{owner}/packages/container/{package}/versions"
+        batch, _ = api("GET", f"/orgs/{owner}/packages/container/{package}/versions"
                               f"?per_page=100&page={page}", token)
         if not batch:
             return versions
@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--keys", action="append", required=True,
                         help="bst show output with %%{name}||%%{full-key} lines (repeatable)")
-    parser.add_argument("--owner", default="siddhj2206")
+    parser.add_argument("--owner", default="projectsolstice")
     parser.add_argument("--package", default="mercury-bst-cache")
     parser.add_argument("--min-age-days", type=int, default=30)
     parser.add_argument("--delete", action="store_true", help="delete; otherwise only report")
@@ -136,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         tags = ",".join(version.get("metadata", {}).get("container", {}).get("tags", [])) or "untagged"
         print(f"{'delete' if args.delete else 'would delete'} {version['id']} {tags} {version['updated_at']}")
         if args.delete:
-            api("DELETE", f"/user/packages/container/{args.package}/versions/{version['id']}", token)
+            api("DELETE", f"/orgs/{args.owner}/packages/container/{args.package}/versions/{version['id']}", token)
     return 0
 
 

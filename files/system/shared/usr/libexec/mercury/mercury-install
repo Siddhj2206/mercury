@@ -22,7 +22,7 @@ EXCLUDED_PREFIXES = ("loop", "zram", "sr", "fd", "dm-", "md", "ram")
 WIFI_DIRECTORY = Path("/etc/NetworkManager/system-connections")
 MOUNT_PARENT = Path("/run/mercury-install")
 DEFAULT_SOURCE = "oci:/run/initramfs/live/mercury-oci"
-DEFAULT_TARGET = "ghcr.io/siddhj2206/mercury:latest"
+DEFAULT_TARGET = "ghcr.io/projectsolstice/mercury:latest"
 ESP_GUID = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 ROOT_GUID = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709"
 

@@ -1,21 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  // Renovate PRs target main — mercury has a single :latest stream.
-  // BuildStream sources are updated separately by update-sources.yml from
-  // updates.toml (`bst source track` re-pins checksums and cargo sources,
-  // which Renovate cannot). Renovate covers everything outside BuildStream: GitHub Actions
-  // pins, the bst2 container, and the bcvk release binary.
-  "baseBranchPatterns": ["main"],
-  "branchPrefix": "renovate/",
-
+  // Inherits org-wide defaults (SHA-pinned GitHub Actions, 3-day minimumReleaseAge,
+  // weekly grouped action updates, annotated workflow tools) from projectsolstice/.github.
+  // BuildStream sources are updated separately by update-sources.yml from updates.toml.
+  "extends": ["github>projectsolstice/.github"],
   "enabledManagers": ["github-actions", "custom.regex"],
-
-  // Renovate merges its own PRs once every check on the branch is green
-  // (no branch protection needed), except those labeled `build` below.
-  // A release must be three days old before Renovate proposes it.
-  "automerge": true,
-  "automergeType": "pr",
-  "minimumReleaseAge": "3 days",
 
   "customManagers": [
     {
@@ -51,31 +40,10 @@
         "(?<depName>ghcr\\.io/sigstore/cosign/cosign):(?<currentValue>v[\\d.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
-    },
-    {
-      // Any pinned tool version under a `# renovate: datasource=... depName=...`
-      // comment in a workflow, e.g. zizmor and renovate-config-validator.
-      "customType": "regex",
-      "description": "Annotated tool versions in workflows",
-      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
-      "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+: \"?(?<currentValue>[^\\s\"]+)\"?"
-      ]
     }
   ],
 
   "packageRules": [
-    {
-      "description": "Pin all GitHub Actions to full SHA digests",
-      "matchManagers": ["github-actions"],
-      "matchDepTypes": ["action"],
-      "pinDigests": true
-    },
-    {
-      "description": "Renovate releases daily; check the validator weekly",
-      "matchDepNames": ["renovate"],
-      "schedule": ["* * * * 1"]
-    },
     {
       "description": "Build tooling and image contents: run the full build, and a person merges after it is green",
       "matchDepNames": [

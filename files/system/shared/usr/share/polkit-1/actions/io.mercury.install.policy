@@ -4,7 +4,7 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <vendor>Mercury</vendor>
-  <vendor_url>https://github.com/siddhj2206/mercury</vendor_url>
+  <vendor_url>https://github.com/projectsolstice/mercury</vendor_url>
   <action id="io.mercury.install">
     <description>Install Mercury to a target disk</description>
     <message>Authentication is required to install Mercury to a disk</message>

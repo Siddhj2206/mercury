@@ -37,9 +37,8 @@ permissions: read-all
 
 env:
   IMAGE_NAME: mercury
-  # OCI refs must be lowercase; github.repository_owner preserves the
-  # account's display-case (Siddhj2206), which oras/skopeo reject.
-  IMAGE_REGISTRY: ghcr.io/siddhj2206
+  # OCI refs must be lowercase.
+  IMAGE_REGISTRY: ghcr.io/projectsolstice
 
 concurrency:
   group: mercury-build-${{ github.ref }}

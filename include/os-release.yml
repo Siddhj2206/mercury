@@ -13,8 +13,8 @@ variables:
 
 environment:
   IMAGE_NAME: "%{os-release-repo}"
-  IMAGE_VENDOR: "siddhj2206"
-  IMAGE_REF: "ostree-image-signed:docker://ghcr.io/siddhj2206/%{os-release-repo}"
+  IMAGE_VENDOR: "projectsolstice"
+  IMAGE_REF: "ostree-image-signed:docker://ghcr.io/projectsolstice/%{os-release-repo}"
   IMAGE_FLAVOR: "main"
   # image-info.json only: the image is published under :latest and a dated
   # tag with one digest, so the tag is not known at build time. os-release
@@ -24,12 +24,12 @@ environment:
   IMAGE_VERSION: "0"
 
   IMAGE_PRETTY_NAME: "Mercury"
-  VENDOR_NAME: "siddhj2206"
-  VENDOR_URL: "https://github.com/siddhj2206/mercury"
-  HOME_URL: "https://github.com/siddhj2206/mercury"
-  DOCUMENTATION_URL: "https://github.com/siddhj2206/mercury"
-  SUPPORT_URL: "https://github.com/siddhj2206/mercury/issues"
-  BUG_SUPPORT_URL: "https://github.com/siddhj2206/mercury/issues"
+  VENDOR_NAME: "Project Solstice"
+  VENDOR_URL: "https://github.com/projectsolstice/mercury"
+  HOME_URL: "https://github.com/projectsolstice/mercury"
+  DOCUMENTATION_URL: "https://github.com/projectsolstice/mercury"
+  SUPPORT_URL: "https://github.com/projectsolstice/mercury/issues"
+  BUG_SUPPORT_URL: "https://github.com/projectsolstice/mercury/issues"
   CODE_NAME: "Mercury"
   ID: "mercury"
 
