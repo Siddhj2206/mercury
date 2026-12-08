@@ -515,11 +515,13 @@ install-test $base_dir=base_dir:
     lo=""
     lo_luks=""
     qpid=""
+    verify_script=""
+    verify_unit=""
     cleanup_install_test() {
         [ -n "$qpid" ] && $SUDO_CMD kill "$qpid" 2>/dev/null || true
         [ -n "$lo" ] && sudo losetup -d "$lo" 2>/dev/null || true
         [ -n "$lo_luks" ] && sudo losetup -d "$lo_luks" 2>/dev/null || true
-        rm -f "$luks_disk"
+        rm -f "$luks_disk" "$verify_script" "$verify_unit"
     }
     trap cleanup_install_test EXIT
 
@@ -599,22 +601,17 @@ install-test $base_dir=base_dir:
     else
         echo "    could not mount ${lo}p2" >&2
     fi
+    rmdir "$mnt"
     sudo losetup -d "$lo"; lo=""
 
     # Inject a temporary oneshot verification unit into the throwaway installed
-    # disk's writable /etc so a single UEFI boot exercises both the real install
+    # disk's writable /etc via `bootc install mount` (composefs-native has no
+    # /ostree/deploy) so a single UEFI boot exercises both the real install
     # (composefs + OOBE) and all runtime service/config/homed assertions.
     echo "==> Staging runtime verification unit on installed disk..."
-    lo=$(sudo losetup -f --show -P "$disk")
-    sudo mount "${lo}p2" "$mnt"
-    deploy_etc=$(sudo find "$mnt/ostree/deploy" -maxdepth 4 -type d -name etc | head -n1)
-    if [ -z "$deploy_etc" ]; then
-        sudo umount "$mnt"; sudo losetup -d "$lo"; lo=""; rmdir "$mnt"
-        echo "FAIL: could not locate deployment /etc on ${lo}p2" >&2
-        exit 1
-    fi
-    sudo mkdir -p "$deploy_etc/systemd/system/graphical.target.wants"
-    sudo tee "$deploy_etc/mercury-install-verify.sh" >/dev/null <<'VERIFY_EOF'
+    verify_script=$(mktemp)
+    verify_unit=$(mktemp)
+    cat > "$verify_script" <<'VERIFY_EOF'
     #!/usr/bin/env bash
     set -u
     echo "=== MERCURY_INSTALL_VERIFY_START ==="
@@ -656,7 +653,7 @@ install-test $base_dir=base_dir:
         else
             echo "  FAIL ${NAME}"
             if [ "$NAME" = triton-greeter ]; then
-                journalctl -b -t triton-greeter --no-pager || true
+                journalctl -b -t triton-greeter -t mercury-oobe --no-pager || true
             fi
             FAIL=$((FAIL + 1))
         fi
@@ -684,8 +681,7 @@ install-test $base_dir=base_dir:
         echo "MERCURY_INSTALL_VERIFY_FAIL (${FAIL} failed, ${PASS} passed)"
     fi
     VERIFY_EOF
-    sudo chmod 0755 "$deploy_etc/mercury-install-verify.sh"
-    sudo tee "$deploy_etc/systemd/system/mercury-install-verify.service" >/dev/null <<'UNIT_EOF'
+    cat > "$verify_unit" <<'UNIT_EOF'
     [Unit]
     Description=Mercury install-test runtime verification
     After=graphical.target greetd.service systemd-homed.service systemd-oomd.service
@@ -699,9 +695,35 @@ install-test $base_dir=base_dir:
     [Install]
     WantedBy=graphical.target
     UNIT_EOF
-    sudo ln -sf ../mercury-install-verify.service "$deploy_etc/systemd/system/graphical.target.wants/mercury-install-verify.service"
-    sudo umount "$mnt"
-    sudo losetup -d "$lo"; lo=""; rmdir "$mnt"
+    lo=$(sudo losetup -f --show -P "$disk")
+    sudo podman run --rm --privileged --pid=host --ipc=host \
+        -v /dev:/dev \
+        -v "${verify_script}:/run/mercury-install-verify.sh:ro" \
+        -v "${verify_unit}:/run/mercury-install-verify.service:ro" \
+        --security-opt label=type:unconfined_t \
+        --entrypoint /bin/bash "$REF" -euo pipefail -c '
+            sysroot=/run/mercury-verify-sysroot
+            deploy=/run/mercury-verify-deploy
+            mkdir -p "$sysroot" "$deploy"
+            cleanup() {
+                umount -R "$deploy" 2>/dev/null || true
+                umount "$sysroot/boot/efi" 2>/dev/null || true
+                umount "$sysroot" 2>/dev/null || true
+                rmdir "$deploy" "$sysroot" 2>/dev/null || true
+            }
+            trap cleanup EXIT
+            mount -t btrfs "'"${lo}p2"'" "$sysroot"
+            mkdir -p "$sysroot/boot/efi"
+            mount -t vfat "'"${lo}p1"'" "$sysroot/boot/efi"
+            bootc install mount --sysroot "$sysroot" --latest "$deploy"
+            mkdir -p "$deploy/etc/systemd/system/graphical.target.wants"
+            install -m 0755 /run/mercury-install-verify.sh "$deploy/etc/mercury-install-verify.sh"
+            install -m 0644 /run/mercury-install-verify.service "$deploy/etc/systemd/system/mercury-install-verify.service"
+            ln -sf ../mercury-install-verify.service "$deploy/etc/systemd/system/graphical.target.wants/mercury-install-verify.service"
+            sync
+        '
+    rm -f "$verify_script" "$verify_unit"; verify_script=""; verify_unit=""
+    sudo losetup -d "$lo"; lo=""
 
     code=""; vsrc=""
     for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd "${HOME}/.nix-profile/share/qemu/edk2-x86_64-code.fd"; do
