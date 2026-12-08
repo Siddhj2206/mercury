@@ -15,9 +15,9 @@ name: Update Auto-merge
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] same-repo bot branches only, no checkout
-
     workflows: ["Build Mercury"]
     types: [completed]
+    branches: ["auto/update-*"]
 
 permissions: {}
 

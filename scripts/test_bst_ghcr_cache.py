@@ -34,6 +34,7 @@ from buildstream._protos.build.bazel.remote.execution.v2 import (
 from buildstream._protos.build.bazel.remote.execution.v2 import (
     remote_execution_pb2_grpc as re_grpc,
 )
+from buildstream._protos.buildstream.v2 import artifact_pb2
 from buildstream._protos.google.bytestream import bytestream_pb2, bytestream_pb2_grpc
 from buildstream._protos.google.rpc import code_pb2
 
@@ -141,21 +142,21 @@ class CacheProxyTest(unittest.TestCase):
         self.httpd.server_close()
         self.tmp.cleanup()
 
-    def proxy(self, name: str, push: bool):
+    def proxy(self, name: str, push: bool, upstreams: list[str] | None = None):
         local = os.path.join(self.tmp.name, name, "cas")
         os.makedirs(os.path.join(local, "objects"))
         blobs = cache.Blobs(local, os.path.join(self.tmp.name, name, "store"))
         registry = cache.Registry(self.repo, "user", "secret", push)
-        packs = cache.PackCache(registry, blobs, push, [], None)
+        packs = cache.PackCache(registry, blobs, push, upstreams or [], None)
         server, port = cache.build_server(packs, blobs, "127.0.0.1:0")
         server.start()
         self.servers.append(server)
         self.addCleanup(lambda: channel.close())
         channel = grpc.insecure_channel(f"127.0.0.1:{port}")
-        return os.path.join(local, "objects"), channel
+        return os.path.join(local, "objects"), channel, port
 
     def test_push_then_pull_in_a_fresh_cache(self):
-        objects, channel = self.proxy("builder", push=True)
+        objects, channel, _ = self.proxy("builder", push=True)
         big = os.urandom(3 * cache.CHUNK + 17)
         f1 = put_blob(objects, b"hello\n")
         f2 = put_blob(objects, big)
@@ -186,7 +187,7 @@ class CacheProxyTest(unittest.TestCase):
         missing = cas.FindMissingBlobs(re_pb2.FindMissingBlobsRequest(blob_digests=[f1, f2, art]))
         self.assertEqual(list(missing.missing_blob_digests), [])
 
-        _, fresh = self.proxy("consumer", push=False)
+        _, fresh, _ = self.proxy("consumer", push=False)
         fetch = remote_asset_pb2_grpc.FetchStub(fresh)
         resp = fetch.FetchBlob(remote_asset_pb2.FetchBlobRequest(uris=[uris[1]]))
         self.assertEqual(resp.status.code, code_pb2.OK)
@@ -210,7 +211,7 @@ class CacheProxyTest(unittest.TestCase):
         self.assertEqual(miss.status.code, code_pb2.NOT_FOUND)
 
     def test_sources_are_never_pushed(self):
-        objects, channel = self.proxy("builder", push=True)
+        objects, channel, _ = self.proxy("builder", push=True)
         d = put_blob(objects, re_pb2.Directory().SerializeToString())
         push = remote_asset_pb2_grpc.PushStub(channel)
         for uri in (
@@ -223,7 +224,7 @@ class CacheProxyTest(unittest.TestCase):
         self.assertEqual(FakeRegistry.manifests, {})
 
     def test_read_only_proxy_refuses_pushes(self):
-        objects, channel = self.proxy("reader", push=False)
+        objects, channel, _ = self.proxy("reader", push=False)
         art = put_blob(objects, b"artifact")
         push = remote_asset_pb2_grpc.PushStub(channel)
         with self.assertRaises(grpc.RpcError) as ctx:
@@ -233,6 +234,52 @@ class CacheProxyTest(unittest.TestCase):
                 )
             )
         self.assertEqual(ctx.exception.code(), grpc.StatusCode.PERMISSION_DENIED)
+
+    def _make_artifact(self, objects: str, payload: bytes):
+        f = put_blob(objects, payload)
+        files_dir = put_blob(objects, re_pb2.Directory(files=[re_pb2.FileNode(name="bin", digest=f)]).SerializeToString())
+        art_proto = artifact_pb2.Artifact(version=0, build_success=True, files=files_dir)
+        art = put_blob(objects, art_proto.SerializeToString())
+        return f, files_dir, art
+
+    def test_push_skips_when_upstream_has_complete_artifact(self):
+        # Stand up a second proxy as a fake upstream, backed by its own local CAS.
+        up_objects, up_channel, up_port = self.proxy("upstream", push=True)
+        _, up_dir, up_art = self._make_artifact(up_objects, b"complete-upstream")
+        uri = "urn:fdc:buildstream.build:2020:artifact:gnome/sdk-ok/" + "1" * 64
+        remote_asset_pb2_grpc.PushStub(up_channel).PushBlob(
+            remote_asset_pb2.PushBlobRequest(uris=[uri], blob_digest=up_art, references_directories=[up_dir])
+        )
+        # Clear FakeRegistry so we can assert the downstream proxy does NOT upload.
+        FakeRegistry.manifests.clear()
+
+        # Re-populate upstream's in-memory index by serving from a read-only proxy pointing at a pre-seeded upstream.
+        # Even simpler: the upstream proxy still has `tags` and `roots` + local CAS populated.
+        objects, channel, _ = self.proxy("builder", push=True, upstreams=[f"http://127.0.0.1:{up_port}"])
+        _, files_dir, art = self._make_artifact(objects, b"complete-upstream")
+        remote_asset_pb2_grpc.PushStub(channel).PushBlob(
+            remote_asset_pb2.PushBlobRequest(uris=[uri], blob_digest=art, references_directories=[files_dir])
+        )
+        self.assertEqual(FakeRegistry.manifests, {})
+
+    def test_push_caches_when_upstream_has_dangling_metadata(self):
+        # Upstream has the Remote Asset metadata and Artifact proto, but its file blob was evicted.
+        up_objects, up_channel, up_port = self.proxy("upstream", push=True)
+        up_file, up_dir, up_art = self._make_artifact(up_objects, b"evicted-payload")
+        uri = "urn:fdc:buildstream.build:2020:artifact:gnome/sdk-xwayland-satellite/" + "2" * 64
+        remote_asset_pb2_grpc.PushStub(up_channel).PushBlob(
+            remote_asset_pb2.PushBlobRequest(uris=[uri], blob_digest=up_art, references_directories=[up_dir])
+        )
+        FakeRegistry.manifests.clear()
+        # Evict the payload blob from upstream's CAS.
+        os.unlink(os.path.join(up_objects, up_file.hash[:2], up_file.hash[2:]))
+
+        objects, channel, _ = self.proxy("builder", push=True, upstreams=[f"http://127.0.0.1:{up_port}"])
+        _, files_dir, art = self._make_artifact(objects, b"evicted-payload")
+        remote_asset_pb2_grpc.PushStub(channel).PushBlob(
+            remote_asset_pb2.PushBlobRequest(uris=[uri], blob_digest=art, references_directories=[files_dir])
+        )
+        self.assertEqual(set(FakeRegistry.manifests), {cache.tag_for(uri)})
 
 
 if __name__ == "__main__":
