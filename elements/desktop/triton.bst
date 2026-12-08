@@ -2,7 +2,7 @@ kind: manual
 
 sources:
 - kind: git_repo
-  url: github:Siddhj2206/triton.git
+  url: github:projectsolstice/triton.git
   track: 'r[0-9]*'
   ref: 1e90aa5edf70bd38ea9198b320d6027bd48e51b4
 

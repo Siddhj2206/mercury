@@ -1,6 +1,6 @@
 # Mercury Architecture & Direction
 
-> **Live roadmap & task tracking** live on the **[Mercury Stack](https://github.com/users/Siddhj2206/projects/1)** GitHub Project and repository [Issues](https://github.com/projectsolstice/mercury/issues). This document captures Mercury's enduring principles and stack boundaries rather than a duplicate checklist.
+> **Live roadmap & task tracking** live on the **[Project Solstice](https://github.com/orgs/projectsolstice/projects/1)** GitHub Project and repository [Issues](https://github.com/projectsolstice/mercury/issues). This document captures Mercury's enduring principles and stack boundaries rather than a duplicate checklist.
 
 Mercury is a personal, single-maintainer `x86_64` bootc desktop OS built around **niri** and **Triton**, assembled from source with BuildStream 2 on top of `gnome-build-meta` + `freedesktop-sdk`.
 
@@ -18,7 +18,7 @@ Mercury is a personal, single-maintainer `x86_64` bootc desktop OS built around 
 - **`triton`** — graphical desktop/UI layer: shell, panel, launcher, notifications, greeter, lock screen, OOBE/installer UI, settings, and system monitor.
 - **`nx`** — unprivileged `nixpkgs-unstable` package manager for daily CLI tools and C/Rust/gamedev libraries.
 
-## Roadmap Phases (Tracked on [Mercury Stack](https://github.com/users/Siddhj2206/projects/1))
+## Roadmap Phases (Tracked on [Project Solstice](https://github.com/orgs/projectsolstice/projects/1))
 
 1. **Phase 1 — CI & Cache**: Fast warm builds, parallel slices, GHCR artifact cache, `mr-boxington` (`mbx`) in Rust repos.
 2. **Phase 2 — Lean Image**: Cut non-essential bloat, integrate `nx` v2, trim Flatpak preinstalls.

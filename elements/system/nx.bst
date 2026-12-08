@@ -2,7 +2,7 @@ kind: manual
 
 sources:
 - kind: git_repo
-  url: github:Siddhj2206/nx.git
+  url: github:projectsolstice/nx.git
   track: main
   ref: 77c5efa70232e34b97721ea34c617da4049b1b96
 
