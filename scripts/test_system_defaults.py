@@ -123,7 +123,7 @@ class SystemDefaultsTests(unittest.TestCase):
             ROOT / "files/system/shared/usr/share/mercury/shell/bashrc",
             ROOT / "files/system/shared/etc/skel/.profile",
             ROOT / "files/system/shared/etc/skel/.bashrc",
-            ROOT / "files/system/shared/usr/libexec/mercury/nx-preinstall",
+            ROOT / "files/system/shared/usr/libexec/mercury/kuiper-preinstall",
         ]
         for path in bash_files:
             with self.subTest(path=path):
@@ -176,7 +176,7 @@ class SystemDefaultsTests(unittest.TestCase):
         self.assertIn("/etc/bashrc", (ROOT / "files/system/shared/etc/skel/.bashrc").read_text())
         self.assertIn("/usr/share/mercury/shell/zshrc", (ROOT / "files/system/shared/etc/zshrc").read_text())
         self.assertIn("/usr/share/mercury/shell/zshrc", (ROOT / "files/system/shared/etc/skel/.zshrc").read_text())
-        self.assertIn("/etc/profile.d/nx.sh", (ROOT / "files/system/shared/etc/zprofile").read_text())
+        self.assertIn("/etc/profile.d/kuiper.sh", (ROOT / "files/system/shared/etc/zprofile").read_text())
 
         shell_tmpfiles = (
             ROOT / "files/system/shared/usr/share/user-tmpfiles.d/mercury-shell.conf"
@@ -189,66 +189,66 @@ class SystemDefaultsTests(unittest.TestCase):
         ):
             self.assertIn(entry, shell_tmpfiles)
 
-        # nx.fish must keep $NX_CURRENT/bin on PATH even before first preinstall creates it
-        nx_bst = (ROOT / "elements/system/nx.bst").read_text()
-        self.assertIn('set -gx --append PATH "$NX_CURRENT/bin"', nx_bst)
-        self.assertIn('set -g --append fish_complete_path "$NX_CURRENT/share/fish/vendor_completions.d"', nx_bst)
-        self.assertNotIn("fish_add_path", nx_bst)
+        # kuiper.fish must keep $KUIPER_CURRENT/bin on PATH even before first preinstall creates it
+        kuiper_bst = (ROOT / "elements/system/kuiper.bst").read_text()
+        self.assertIn('set -gx --append PATH "$KUIPER_CURRENT/bin"', kuiper_bst)
+        self.assertIn('set -g --append fish_complete_path "$KUIPER_CURRENT/share/fish/vendor_completions.d"', kuiper_bst)
+        self.assertNotIn("fish_add_path", kuiper_bst)
 
-    def test_nx_preinstall_manifest_units_and_overlay(self):
+    def test_kuiper_preinstall_manifest_units_and_overlay(self):
         manifest = tomllib.loads(
-            (ROOT / "files/oci/mercury-nx/preinstall.d/mercury.toml").read_text()
+            (ROOT / "files/oci/mercury-kuiper/preinstall.d/mercury.toml").read_text()
         )
         self.assertEqual(manifest.get("packages"), ["starship", "atuin", "zoxide", "eza"])
 
-        nx_preinstall_bst = (ROOT / "elements/system/nx-preinstall.bst").read_text()
-        self.assertIn("build-tools/sandbox-tools.bst", nx_preinstall_bst)
+        kuiper_preinstall_bst = (ROOT / "elements/system/kuiper-preinstall.bst").read_text()
+        self.assertIn("build-tools/sandbox-tools.bst", kuiper_preinstall_bst)
 
         system_deps = (ROOT / "elements/system/deps.bst").read_text()
-        self.assertIn("- system/nx-preinstall.bst", system_deps)
+        self.assertIn("- system/kuiper-preinstall.bst", system_deps)
 
         overlay = (ROOT / "elements/system/overlay-shared.bst").read_text()
-        self.assertIn("timers.target.wants/mercury-nx-preinstall.timer", overlay)
-        self.assertIn("nx-preinstall", overlay)
+        self.assertIn("timers.target.wants/mercury-kuiper-preinstall.timer", overlay)
+        self.assertIn("kuiper-preinstall", overlay)
 
         service = (
-            ROOT / "files/system/shared/usr/lib/systemd/user/mercury-nx-preinstall.service"
+            ROOT / "files/system/shared/usr/lib/systemd/user/mercury-kuiper-preinstall.service"
         ).read_text()
         timer = (
-            ROOT / "files/system/shared/usr/lib/systemd/user/mercury-nx-preinstall.timer"
+            ROOT / "files/system/shared/usr/lib/systemd/user/mercury-kuiper-preinstall.timer"
         ).read_text()
         for unit in (service, timer):
             self.assertIn("ConditionUser=!@system", unit)
             self.assertIn("ConditionKernelCommandLine=!mercury.live=1", unit)
 
-    def test_nx_preinstall_helper_behavior(self):
-        helper = ROOT / "files/system/shared/usr/libexec/mercury/nx-preinstall"
+    def test_kuiper_preinstall_helper_behavior(self):
+        helper = ROOT / "files/system/shared/usr/libexec/mercury/kuiper-preinstall"
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             fake_bin = root / "bin"
             store = root / "store"
-            data = root / "nx-data"
+            data = root / "kuiper-data"
             fake_bin.mkdir()
             store.mkdir()
             data.mkdir()
 
-            nx_log = root / "nx.log"
+            kuiper_log = root / "kuiper.log"
             notify_log = root / "notify.log"
 
-            fake_nx = fake_bin / "nx"
-            fake_nx.write_text(
+            fake_kuiper = fake_bin / "kuiper"
+            fake_kuiper.write_text(
                 """#!/bin/sh
 if [ "$1" = "preinstall" ] && [ "$2" = "--help" ]; then
-    [ "${NX_HAS_PREINSTALL:-1}" = 1 ] && exit 0 || exit 2
+    [ "${KUIPER_HAS_PREINSTALL:-1}" = 1 ] && exit 0 || exit 2
 fi
-printf '%s\\n' "$*" >> "$NX_LOG"
-if [ "${NX_CREATE_GEN:-0}" != 0 ]; then
-    ln -sfn "generations/${NX_CREATE_GEN}" "${NX_DATA_DIR}/current"
+printf '%s\\n' "$*" >> "$KUIPER_LOG"
+if [ "${KUIPER_CREATE_GEN:-0}" != 0 ]; then
+    ln -sfn "generations/${KUIPER_CREATE_GEN}" "${KUIPER_DATA_DIR}/current"
 fi
 """,
                 encoding="utf-8",
             )
-            fake_nx.chmod(0o755)
+            fake_kuiper.chmod(0o755)
 
             fake_notify = fake_bin / "notify-send"
             fake_notify.write_text(
@@ -264,35 +264,35 @@ exit 0
             base_env = {
                 "PATH": f"{fake_bin}:/usr/bin:/bin",
                 "HOME": str(root / "home"),
-                "NX_STORE": str(store),
-                "NX_DATA_DIR": str(data),
-                "NX_LOG": str(nx_log),
+                "KUIPER_STORE": str(store),
+                "KUIPER_DATA_DIR": str(data),
+                "KUIPER_LOG": str(kuiper_log),
                 "NOTIFY_LOG": str(notify_log),
             }
 
-            # 1. Older nx without `nx preinstall` skips cleanly.
-            env = {**base_env, "NX_HAS_PREINSTALL": "0", "NX_CREATE_GEN": "1"}
+            # 1. Older kuiper without `kuiper preinstall` skips cleanly.
+            env = {**base_env, "KUIPER_HAS_PREINSTALL": "0", "KUIPER_CREATE_GEN": "1"}
             subprocess.run(["bash", str(helper)], env=env, check=True)
-            self.assertFalse(nx_log.exists())
+            self.assertFalse(kuiper_log.exists())
             self.assertFalse(notify_log.exists())
 
             # 2. First real preinstall updates `current` and sends notification.
-            env = {**base_env, "NX_HAS_PREINSTALL": "1", "NX_CREATE_GEN": "1"}
+            env = {**base_env, "KUIPER_HAS_PREINSTALL": "1", "KUIPER_CREATE_GEN": "1"}
             subprocess.run(["bash", str(helper)], env=env, check=True)
-            self.assertEqual(nx_log.read_text().splitlines(), ["preinstall"])
+            self.assertEqual(kuiper_log.read_text().splitlines(), ["preinstall"])
             self.assertEqual(len(notify_log.read_text().splitlines()), 1)
             self.assertIn("Shell tools ready", notify_log.read_text())
 
             # 3. No-op run leaves `current` unchanged and sends no extra notification.
             subprocess.run(["bash", str(helper)], env=env, check=True)
-            self.assertEqual(len(nx_log.read_text().splitlines()), 2)
+            self.assertEqual(len(kuiper_log.read_text().splitlines()), 2)
             self.assertEqual(len(notify_log.read_text().splitlines()), 1)
 
             # 4. Failing notify-send never fails the unit.
             env = {
                 **base_env,
-                "NX_HAS_PREINSTALL": "1",
-                "NX_CREATE_GEN": "2",
+                "KUIPER_HAS_PREINSTALL": "1",
+                "KUIPER_CREATE_GEN": "2",
                 "NOTIFY_FAILS": "1",
             }
             subprocess.run(["bash", str(helper)], env=env, check=True)

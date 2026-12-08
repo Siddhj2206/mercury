@@ -114,7 +114,7 @@ group = "routine"
 min_age_days = 0
 note = "greeter, niri session, and lock screen"
 
-["system/nx.bst"]
+["system/kuiper.bst"]
 group = "routine"
 min_age_days = 0
 

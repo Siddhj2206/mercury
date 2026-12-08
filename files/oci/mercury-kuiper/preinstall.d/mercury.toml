@@ -1,0 +1,8 @@
+# Default shell CLI tools preinstalled into each user's kuiper profile after login.
+# Managed via `kuiper preinstall`; any package removed with `kuiper remove` stays removed.
+packages = [
+  "starship",
+  "atuin",
+  "zoxide",
+  "eza",
+]
