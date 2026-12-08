@@ -2,7 +2,7 @@
 
 Personal bootc OCI desktop OS (**niri** + **Triton**), built from source with BuildStream 2 on top of `gnome-build-meta` + `freedesktop-sdk`. Single `x86_64` image, one rolling `:latest` stream.
 
-See [ROADMAP.md](ROADMAP.md) for current priorities and architectural direction.
+Live roadmap and work tracking live on the **[Mercury Stack](https://github.com/users/Siddhj2206/projects/1)** GitHub Project (architecture principles in [ROADMAP.md](ROADMAP.md)).
 
 ## Stack boundaries (route changes to the right repo)
 
@@ -23,6 +23,7 @@ See [ROADMAP.md](ROADMAP.md) for current priorities and architectural direction.
 ## Workflow
 
 - Work on feature branches targeting `main`. Never push directly to `main`.
+- **Issue tracking**: Track tasks and bugs as GitHub Issues in the repo where code changes (use `mercury` + the `cross-repo` label and GitHub sub-issues for cross-cutting work). Reference `Closes #<n>` in PRs so **[Mercury Stack](https://github.com/users/Siddhj2206/projects/1)** auto-updates. Do not duplicate live checklists in markdown.
 - Run `just test` for script/workflow changes and `just validate` for BST/image changes. Run full builds and VM boot tests in CI (label a PR `build` to run `build.yml` on a PR).
 - Report only checks actually run; never claim CI is green while runs are pending or failing.
 - Commits use `<type>(<scope>): <description>` with an `Assisted-by:` trailer (never `Co-authored-by:`).
