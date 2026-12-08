@@ -4,7 +4,7 @@ sources:
 - kind: git_repo
   url: github:projectsolstice/nx.git
   track: main
-  ref: 77c5efa70232e34b97721ea34c617da4049b1b96
+  ref: catalog-latest-8-g6532aaa698a3f5fc67504bbe4ee727d52844bc53
 
 # Generated from Cargo.lock by scripts/generate_cargo_sources.py.
 - kind: cargo2
