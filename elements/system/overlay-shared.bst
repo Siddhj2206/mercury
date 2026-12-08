@@ -11,7 +11,6 @@
 #   /usr/bin/mercury                      `just` front-end (system.just-style
 #                                         recipes in /usr/share/mercury/justfile)
 #   /usr/lib/bootc/kargs.d                fresh-install kernel args
-#   /usr/lib/dracut/dracut.conf.d         initramfs driver omissions (gbm initramfs is dracut)
 #   /usr/lib/environment.d, sysctl.d, journald.conf.d
 #   /usr/lib/systemd/oomd.conf.d, *.slice.d   systemd-oomd policy
 #   /usr/libexec/mercury/*                flatpak-preinstall, nx-preinstall, update-notify

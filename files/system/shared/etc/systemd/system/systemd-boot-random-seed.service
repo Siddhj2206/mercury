@@ -1,0 +1,24 @@
+# Override upstream /usr/lib/systemd/system/systemd-boot-random-seed.service to
+# drop `Before=sysinit.target`. Refreshing /boot/loader/random-seed is for the
+# next boot and does not need to block sysinit.target (and greetd.service) while
+# boot.automount waits for udev + fsck on the ESP (~1s stall).
+#
+# Drop-ins cannot clear `Before=`, so this ships as a full unit override.
+[Unit]
+Description=Update Boot Loader Random Seed
+Documentation=man:systemd-boot-random-seed.service(8) man:random(4)
+
+DefaultDependencies=no
+After=local-fs.target systemd-random-seed.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+ConditionVirtualization=!container
+ConditionPathExists=!/etc/initrd-release
+ConditionPathExists=|/sys/firmware/efi/efivars/LoaderFeatures-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+ConditionPathExists=|/sys/firmware/efi/efivars/StubFeatures-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=bootctl --graceful random-seed

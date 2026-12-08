@@ -1,0 +1,24 @@
+Upstream-Status: Inappropriate [Mercury-specific hardware scope]
+Exit: Revisit if Mercury adds NVIDIA GPU support or gnome-build-meta adds initramfs driver exclusions.
+Subject: initramfs: omit nouveau and nova DRM drivers and NVIDIA GSP firmware
+
+Mercury has no NVIDIA GPU support. Including drivers/gpu/drm/nouveau pulls
+107.9 MiB of pre-compressed NVIDIA GSP firmware (ga102/tu102) plus nouveau.ko
+(6.3 MiB) into the initrd — over half of the 212 MiB initrd read by UEFI and
+unpacked by the kernel on every boot.
+
+diff --git a/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh b/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
+index 113e082..b7e9d41 100644
+--- a/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
++++ b/files/gnomeos/generate-initramfs/modules/50-kmod/module.sh
+@@ -73,7 +73,9 @@ install() {
+         if [ -d "/usr/lib/modules/${kernelver}/kernel/${mod}" ]; then
+             while IFS= read -r -d '' file; do
+                 install_file "${file}"
+-            done < <(find "/usr/lib/modules/${kernelver}/kernel/${mod}" -type f -print0)
++            done < <(find "/usr/lib/modules/${kernelver}/kernel/${mod}" -type f \
++                -not -path '*/drivers/gpu/drm/nouveau/*' \
++                -not -path '*/drivers/gpu/drm/nova/*' -print0)
+         fi
+     done
+ 
