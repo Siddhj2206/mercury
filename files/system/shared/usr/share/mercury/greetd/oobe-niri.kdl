@@ -1,4 +1,8 @@
 // Minimal niri compositor config for Mercury first-boot OOBE session.
+xwayland-satellite {
+    off
+}
+
 hotkey-overlay {
     skip-at-startup
 }

@@ -1,0 +1,39 @@
+# Keep unnecessary network/boot blockers and unused daemons off the boot path.
+#
+# open-iscsi is pulled in as a libvirt dependency, and because Mercury has no
+# catch-all `disable *` preset, preset-all enables all iSCSI and iSNS units —
+# pulling network-online.target (NetworkManager-wait-online.service) onto
+# remote-fs.target -> systemd-user-sessions.service -> greetd.service.
+disable iscsi.service
+disable iscsid.service
+disable iscsiuio.service
+disable iscsi-init.service
+disable iscsid.socket
+disable iscsiuio.socket
+disable isnsd.service
+disable isnsd.socket
+
+# podman-restart.service also pulls network-online.target onto default.target.
+# podman.socket remains enabled for on-demand rootful Podman use.
+disable podman-restart.service
+
+# Bootloader updates on Mercury are handled by mercury-secure-boot-update.service
+# (for signed images) and bootc, not systemd-boot-update.service, which otherwise
+# triggers boot.automount + fsck synchronously before sysinit.target (~1s stall).
+disable systemd-boot-update.service
+
+# Redundant with systemd-resolved + NetworkManager.
+disable avahi-dnsconfd.service
+
+# Keep CUPS socket-activated (cups.socket) rather than running cupsd eagerly at boot.
+disable cups.service
+
+# Cellular WWAN modem daemon (not needed on typical desktops/laptops).
+disable ModemManager.service
+
+# Parental-controls daemons pulled in by GNOME stack dependencies.
+disable malcontent-timerd.service
+disable malcontent-timer-extension-agent.service
+disable malcontent-webd.service
+disable malcontent-webd-update.service
+disable malcontent-webd-update.timer
