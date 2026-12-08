@@ -110,7 +110,7 @@ journalctl -p err --since boot   # check for boot errors
 ## Reverting to GHCR
 
 ```bash
-sudo bootc switch ghcr.io/siddhj2206/mercury:latest
+sudo bootc switch ghcr.io/projectsolstice/mercury:latest
 sudo systemctl reboot
 ```
 

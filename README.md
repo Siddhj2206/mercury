@@ -38,7 +38,7 @@ image does not work: install fresh, onto a btrfs root.
 sudo podman run --rm --privileged --pid=host \
     -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
     --security-opt label=type:unconfined_t \
-    ghcr.io/siddhj2206/mercury:latest \
+    ghcr.io/projectsolstice/mercury:latest \
     bootc install to-disk --wipe /dev/sdX
 
 # Then, on the installed system:
@@ -80,4 +80,4 @@ gaming spin, no stable/next streams — one rolling `:latest`.
 
 ## Known gaps
 
-See the [open issues](https://github.com/Siddhj2206/mercury/issues).
+See the [open issues](https://github.com/projectsolstice/mercury/issues).

@@ -53,9 +53,19 @@ jobs:
       - name: Select group
         id: gate
         env:
+          EVENT_NAME: ${{ github.event_name }}
           INPUT_GROUP: ${{ github.event.client_payload.group || inputs.group || 'all' }}
           GROUP: ${{ matrix.group }}
         run: |
+          # Routine updates run daily; core and junctions run Mon & Thu UTC on
+          # schedule (always runnable on-demand via dispatch).
+          if [ "$EVENT_NAME" = schedule ] && [ "$GROUP" != routine ]; then
+            dow=$(date -u +%u)
+            if [ "$dow" != 1 ] && [ "$dow" != 4 ]; then
+              echo "Skipping scheduled $GROUP update (runs Monday & Thursday UTC)"
+              exit 0
+            fi
+          fi
           if [ "$INPUT_GROUP" = all ] || [ "$INPUT_GROUP" = "$GROUP" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi

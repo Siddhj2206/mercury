@@ -10,7 +10,7 @@ Workflow YAML in `.github/workflows/` is authoritative (mapped in [`docs/ci.md`]
 ## CI & caching invariants
 
 - **Pinned third-party actions**: Pin every third-party GitHub Action to a full 40-char commit SHA with an exact release comment (e.g. `# v7.0.1`, never a floating major tag like `# v7`, which fails zizmor).
-- **GHCR artifact cache proxy**: `just cache-proxy` runs `scripts/bst_ghcr_cache.py` on localhost (Remote Asset + CAS over gRPC), storing one zstd pack per artifact in `ghcr.io/siddhj2206/mercury-bst-cache`. It pulls lazily, skips artifacts served by `gbm.gnome.org` / `cache.freedesktop-sdk.io`, and refuses all source pushes. Never push while `MERCURY_SECURE_BOOT_KEY` is staged.
+- **GHCR artifact cache proxy**: `just cache-proxy` runs `scripts/bst_ghcr_cache.py` on localhost (Remote Asset + CAS over gRPC), storing one zstd pack per artifact in `ghcr.io/projectsolstice/mercury-bst-cache`. It pulls lazily, skips artifacts served by `gbm.gnome.org` / `cache.freedesktop-sdk.io`, and refuses all source pushes. Never push while `MERCURY_SECURE_BOOT_KEY` is staged.
 - **Upstream pin freshness**: `gbm.gnome.org` only retains recent `gnome-51` artifacts. Keep `gnome-build-meta.bst` near branch tip so upstream hits stay high.
 - **PR gates**: Same-repo PRs labeled `build` run `build.yml` (read-only cache, never sign/push). Fork PRs never enter `build.yml`.
 - **Auto-updates**: `update-sources.yml` + `update-automerge.yml` use the updates GitHub App token (`UPDATES_APP_CLIENT_ID` / `UPDATES_APP_PRIVATE_KEY`) so opened PRs trigger workflows and merged PRs publish.

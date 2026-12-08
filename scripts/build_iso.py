@@ -227,7 +227,7 @@ def ensure_source_image(image):
         raise ValueError(
             f"Local image not found in podman: {image}. "
             "Run `just build` / `just export` or pass a pullable image such as "
-            "ghcr.io/siddhj2206/mercury:latest."
+            "ghcr.io/projectsolstice/mercury:latest."
         )
     subprocess.run(["podman", "pull", "--", image], check=True)
 

@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-The `latest` tag on `ghcr.io/siddhj2206/mercury` always reflects the
+The `latest` tag on `ghcr.io/projectsolstice/mercury` always reflects the
 current supported release. Older builds identified by their commit SHA or
 `VERSION.DATE` tag are not actively maintained for security updates.
 
@@ -11,7 +11,7 @@ current supported release. Older builds identified by their commit SHA or
 Please **do not** open a public GitHub issue for security vulnerabilities.
 
 Report security vulnerabilities privately via GitHub's Security Advisory
-feature (Siddhj2206/mercury → Security → Advisories → New draft advisory).
+feature (projectsolstice/mercury → Security → Advisories → New draft advisory).
 
 ## Disclosure Policy
 
@@ -35,8 +35,8 @@ Verify the image signature:
 ```bash
 cosign verify \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/Siddhj2206/mercury/.github/workflows/build.yml@refs/heads/main' \
-  ghcr.io/siddhj2206/mercury:latest
+  --certificate-identity 'https://github.com/projectsolstice/mercury/.github/workflows/build.yml@refs/heads/main' \
+  ghcr.io/projectsolstice/mercury:latest
 ```
 
 Each published digest also carries an SPDX SBOM of its BuildStream graph as
@@ -44,6 +44,6 @@ a signed attestation from the same workflow. Verify and extract it:
 ```bash
 cosign verify-attestation --type spdxjson \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/Siddhj2206/mercury/.github/workflows/build.yml@refs/heads/main' \
-  ghcr.io/siddhj2206/mercury:latest | jq -r '.payload' | base64 -d | jq '.predicate'
+  --certificate-identity 'https://github.com/projectsolstice/mercury/.github/workflows/build.yml@refs/heads/main' \
+  ghcr.io/projectsolstice/mercury:latest | jq -r '.payload' | base64 -d | jq '.predicate'
 ```

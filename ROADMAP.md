@@ -1,6 +1,6 @@
 # Mercury Architecture & Direction
 
-> **Live roadmap & task tracking** live on the **[Mercury Stack](https://github.com/users/Siddhj2206/projects/1)** GitHub Project and repository [Issues](https://github.com/Siddhj2206/mercury/issues). This document captures Mercury's enduring principles and stack boundaries rather than a duplicate checklist.
+> **Live roadmap & task tracking** live on the **[Mercury Stack](https://github.com/users/Siddhj2206/projects/1)** GitHub Project and repository [Issues](https://github.com/projectsolstice/mercury/issues). This document captures Mercury's enduring principles and stack boundaries rather than a duplicate checklist.
 
 Mercury is a personal, single-maintainer `x86_64` bootc desktop OS built around **niri** and **Triton**, assembled from source with BuildStream 2 on top of `gnome-build-meta` + `freedesktop-sdk`.
 

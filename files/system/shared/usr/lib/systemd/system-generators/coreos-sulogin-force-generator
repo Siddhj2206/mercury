@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 
-# Ported from siddhj2206/mercury
+# Ported from projectsolstice/mercury
 # This systemd.generator(7) detects if rescue or emergency targets were
 # requested from the kernel cmdline; if so, it overrides the respective
 # target to set force sulogin, allowing use of rescue/emergency targets

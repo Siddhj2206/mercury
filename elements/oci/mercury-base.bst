@@ -109,13 +109,13 @@ config:
             'com.github.containers.toolbox': 'true'
             'org.opencontainers.image.title': 'Mercury'
             'org.opencontainers.image.description': 'A personal bootc desktop image'
-            'org.opencontainers.image.vendor': 'siddhj2206'
+            'org.opencontainers.image.vendor': 'projectsolstice'
             'org.opencontainers.image.licenses': 'Apache-2.0'
-            'org.opencontainers.image.url': 'https://github.com/siddhj2206/mercury'
-            'org.opencontainers.image.source': 'https://github.com/siddhj2206/mercury'
+            'org.opencontainers.image.url': 'https://github.com/projectsolstice/mercury'
+            'org.opencontainers.image.source': 'https://github.com/projectsolstice/mercury'
             'containers.bootc': '1'
         index-annotations:
-          'org.opencontainers.image.ref.name': 'ghcr.io/siddhj2206/%{image-repo}:latest'
+          'org.opencontainers.image.ref.name': 'ghcr.io/projectsolstice/%{image-repo}:latest'
       EOF
 
     # build-oci normalizes generated metadata. Bind ownership to the completed

@@ -342,10 +342,10 @@ class BuildIsoTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0)
 
         with patch.object(iso.subprocess, "run", side_effect=fake_run):
-            iso.ensure_source_image("ghcr.io/siddhj2206/mercury:latest")
+            iso.ensure_source_image("ghcr.io/projectsolstice/mercury:latest")
         self.assertEqual(calls, [
-            ["podman", "image", "exists", "--", "ghcr.io/siddhj2206/mercury:latest"],
-            ["podman", "pull", "--", "ghcr.io/siddhj2206/mercury:latest"],
+            ["podman", "image", "exists", "--", "ghcr.io/projectsolstice/mercury:latest"],
+            ["podman", "pull", "--", "ghcr.io/projectsolstice/mercury:latest"],
         ])
 
 
