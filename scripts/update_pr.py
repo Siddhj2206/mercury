@@ -77,6 +77,15 @@ def body(report: dict, group: str, automerge: bool, run_url: str,
                 change += " **major**"
             lines.append(f"| `{u['element']}` | {cell(change)} | {u['links']} | {cell(u['note'])} |")
         lines.append("")
+    if report.get("deferred"):
+        lines += ["**Waiting for release cooldown** (will open/merge automatically once mature):", ""]
+        for d in report["deferred"]:
+            change = f"`{d['old']}` → `{d['new']}`" if d.get("old") and d.get("new") else "update"
+            lines.append(
+                f"- `{d['element']}` ({cell(change)}): {d['age_days']:.1f}d old, "
+                f"needs {d['min_age_days']}d"
+            )
+        lines.append("")
     if report["failures"]:
         lines += ["**Not updated** (kept at their current pins until a later run succeeds):", ""]
         lines += [f"- `{f['element']}`: {cell(f['error'])}" for f in report["failures"]]

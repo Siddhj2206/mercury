@@ -14,8 +14,10 @@
 #                        never a missing updater
 
 [groups.routine]
-# Merged automatically once Validate and the full build + boot test pass.
+# Merged automatically once Validate and the full build + boot test pass,
+# after holding third-party updates for a 3-day release cooldown.
 automerge = true
+min_age_days = 3
 title = "routine"
 
 [groups.core]
@@ -62,11 +64,10 @@ group = "core"
 note = "review: core system component"
 
 ["system/uutils-coreutils.bst"]
-group = "core"
-note = "review: core system component"
+group = "routine"
 
 ["boot/efibootmgr.bst"]
-group = "core"
+group = "routine"
 
 ["hardware/ddcutil.bst"]
 group = "core"
@@ -77,18 +78,24 @@ group = "core"
 note = "review: plugin junction bump"
 
 ["desktop/greetd.bst"]
-group = "core"
+group = "routine"
 
 ["desktop/niri.bst"]
 group = "core"
 note = "review: the oo7-portal patch still applies; smithay git crates re-pinned"
 
-["desktop/triton.bst"]
+# Branch head: every update is unreleased code.
+["hardware/usbmuxd.bst"]
 group = "core"
-note = "review: test the greeter, niri session and lock screen"
+note = "unreleased branch head"
 
-["system/nx.bst"]
-group = "routine"
+["virt/libvirt.bst"]
+group = "core"
+note = "review: libvirt and its git submodule"
+
+["virt/nspawn.bst"]
+group = "core"
+note = "review: CLI, D-Bus, and polkit changes across major versions"
 
 ["auth/pam-u2f.bst"]
 group = "core"
@@ -101,6 +108,15 @@ tag_pattern = '[0-9]+\.[0-9]+\.[0-9]+'
 link = "https://github.com/Yubico/pam-u2f/releases/tag/pam_u2f-{version}"
 
 # ── routine ──────────────────────────────────────────────────────────────────
+
+["desktop/triton.bst"]
+group = "routine"
+min_age_days = 0
+note = "greeter, niri session, and lock screen"
+
+["system/nx.bst"]
+group = "routine"
+min_age_days = 0
 
 ["desktop/adw-gtk3.bst"]
 group = "routine"
@@ -123,24 +139,11 @@ group = "routine"
 ["virt/distrobox.bst"]
 group = "routine"
 
-["virt/libvirt.bst"]
-group = "routine"
-note = "review: libvirt and its git submodule"
-
-["virt/nspawn.bst"]
-group = "routine"
-note = "review: CLI, D-Bus, and polkit changes across major versions"
-
 ["virt/virtiofsd.bst"]
 group = "routine"
 
 ["hardware/lm-sensors.bst"]
 group = "routine"
-
-# Branch head: every update is unreleased code.
-["hardware/usbmuxd.bst"]
-group = "routine"
-note = "unreleased branch head"
 
 ["hardware/ifuse.bst"]
 group = "routine"

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
@@ -23,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 GBM = "gnome-build-meta.bst"
@@ -39,6 +41,18 @@ PATCHED = re.compile(r"^\s*- kind:\s*(patch|patch_queue)\s*$", re.MULTILINE)
 
 class UpdateError(Exception):
     """An update that must not be kept; its files are restored."""
+
+
+class DeferredUpdate(Exception):
+    """An update held back until it satisfies the group's release cooldown."""
+
+    def __init__(self, old: str, new: str, age_days: float, min_age_days: int) -> None:
+        self.old = old
+        self.new = new
+        self.age_days = age_days
+        self.min_age_days = min_age_days
+        summary = f"{old} -> {new}" if old and new else "update"
+        super().__init__(f"{summary} is {age_days:.1f}d old (needs {min_age_days}d)")
 
 
 # ── policy ───────────────────────────────────────────────────────────────────
@@ -84,6 +98,7 @@ class Entry:
     pinned: str = ""
     note: str = ""
     hook: str = ""
+    min_age_days: int | None = None
     release: Release | None = None
 
 
@@ -91,6 +106,7 @@ class Entry:
 class Group:
     automerge: bool
     title: str
+    min_age_days: int = 0
 
 
 @dataclass(frozen=True)
@@ -108,10 +124,18 @@ class Policy:
         """Repository paths an update of `owner` may rewrite."""
         return [f"elements/{e}" for e in (owner, *self.followers(owner))]
 
+    def min_age_days(self, owner: str) -> int:
+        entry = self.elements[owner]
+        if entry.min_age_days is not None:
+            return entry.min_age_days
+        return self.groups[entry.group].min_age_days
+
 
 def load_policy(path: Path | None = None) -> Policy:
     data = tomllib.loads((path or ROOT / "updates.toml").read_text())
-    groups = {name: Group(automerge=bool(g.get("automerge", False)), title=g.get("title", name))
+    groups = {name: Group(automerge=bool(g.get("automerge", False)),
+                          title=g.get("title", name),
+                          min_age_days=int(g.get("min_age_days", 0)))
               for name, g in data.pop("groups").items()}
     elements = {}
     for element, raw in data.items():
@@ -127,12 +151,20 @@ def load_policy(path: Path | None = None) -> Policy:
 
 
 def validate_policy(policy: Policy) -> None:
+    for name, group in policy.groups.items():
+        if group.min_age_days < 0:
+            raise ValueError(f"group {name}: min_age_days must be non-negative")
     for element, entry in policy.elements.items():
         kinds = [k for k in ("group", "follows", "pinned") if getattr(entry, k)]
         if len(kinds) != 1:
             raise ValueError(f"{element}: needs exactly one of group, follows, pinned (has {kinds})")
         if entry.group and entry.group not in policy.groups:
             raise ValueError(f"{element}: unknown group {entry.group!r}")
+        if entry.min_age_days is not None:
+            if not entry.group:
+                raise ValueError(f"{element}: min_age_days needs a group")
+            if entry.min_age_days < 0:
+                raise ValueError(f"{element}: min_age_days must be non-negative")
         if entry.follows:
             owner = policy.elements.get(entry.follows)
             if owner is None or not owner.group:
@@ -356,6 +388,91 @@ def git_ref(value: str) -> str:
     return value
 
 
+def git_sha(value: str) -> str:
+    """40-char commit SHA from a describe or plain git_repo ref."""
+    if m := DESCRIBE.match(value):
+        return m["sha"]
+    if SHA40.fullmatch(value):
+        return value
+    return ""
+
+
+def parse_timestamp(raw: str) -> datetime:
+    """Parse an ISO-8601 timestamp into timezone-aware UTC."""
+    value = raw.strip()
+    if not value:
+        raise UpdateError("Empty timestamp from upstream API")
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def github_release_timestamp(repo: str, tag: str) -> datetime:
+    """Published timestamp of a GitHub release, falling back to its tag commit."""
+    for endpoint, jq in (
+        (f"repos/{repo}/releases/tags/{tag}", ".published_at // .created_at // empty"),
+        (f"repos/{repo}/commits/{tag}", ".commit.committer.date // empty"),
+    ):
+        try:
+            raw = run("gh", "api", endpoint, "--jq", jq, capture=True)
+            if raw:
+                return parse_timestamp(raw)
+        except (subprocess.CalledProcessError, ValueError, UpdateError):
+            continue
+    raise UpdateError(f"Could not determine release timestamp for {repo} {tag}")
+
+
+def git_pin_timestamp(pin: Pin) -> datetime | None:
+    """Commit timestamp of a tracked git_repo pin on supported forges."""
+    if pin.kind != "git_repo" or pin.key != "ref":
+        return None
+    sha = git_sha(pin.value)
+    if not sha:
+        return None
+    if m := re.match(r"^github:([^/\s]+/[^/\s]+?)(?:\.git)?$", pin.url):
+        try:
+            raw = run("gh", "api", f"repos/{m[1]}/commits/{sha}",
+                      "--jq", ".commit.committer.date // empty", capture=True)
+            return parse_timestamp(raw)
+        except (subprocess.CalledProcessError, ValueError, UpdateError) as exc:
+            raise UpdateError(
+                f"Could not read commit timestamp for github:{m[1]}@{sha[:12]}") from exc
+    for prefix, api_base in (
+        ("gitlab:", "https://gitlab.com/api/v4/projects"),
+        ("freedesktop:", "https://gitlab.freedesktop.org/api/v4/projects"),
+    ):
+        if m := re.match(rf"^{re.escape(prefix)}([^/\s]+(?:/[^/\s]+)+?)(?:\.git)?$", pin.url):
+            project = quote(m[1], safe="")
+            try:
+                data = json.loads(
+                    run("curl", "-fsSL", f"{api_base}/{project}/repository/commits/{sha}",
+                        capture=True))
+                return parse_timestamp(data.get("committed_date", ""))
+            except (subprocess.CalledProcessError, ValueError, TypeError, UpdateError) as exc:
+                raise UpdateError(
+                    f"Could not read commit timestamp for {pin.url}@{sha[:12]}") from exc
+    return None
+
+
+def source_age_days(entry: Entry, old_text: str, new_text: str, tag: str = "",
+                    now: datetime | None = None) -> float | None:
+    """Age in days of the updated upstream release/commit, or None if forge has no API."""
+    current = now or datetime.now(timezone.utc)
+    if entry.release and entry.release.repo and tag:
+        ts = github_release_timestamp(entry.release.repo, tag)
+        return (current - ts).total_seconds() / 86400.0
+    for old_pin, new_pin in zip(pins(old_text), pins(new_text)):
+        if old_pin == new_pin:
+            continue
+        if new_pin.kind == "git_repo" and new_pin.key == "ref":
+            ts = git_pin_timestamp(new_pin)
+            return None if ts is None else (current - ts).total_seconds() / 86400.0
+    return None
+
+
 def url_version(old_url: str, new_url: str) -> tuple[str, str]:
     """The version in the first differing path component of two URLs."""
     version = re.compile(r"[0-9]+(?:\.[0-9]+)+")
@@ -452,7 +569,8 @@ def release_links(release: Release, old: str, tag: str) -> str:
     return out + f" · [compare](https://github.com/{release.repo}/compare/{old_tag}...{tag})"
 
 
-def update_release(policy: Policy, owner: str) -> tuple[str, str, str] | None:
+def update_release(policy: Policy, owner: str, *,
+                   check_cooldown: bool = True) -> tuple[str, str, str] | None:
     """Advance a release URL; return (old, new, links) or None when current."""
     release = policy.elements[owner].release
     path = ROOT / "elements" / owner
@@ -466,6 +584,11 @@ def update_release(policy: Policy, owner: str) -> tuple[str, str, str] | None:
         # A feed can list an older build than the pin; never move backwards.
         return None
     new = tag if current.startswith("v") else tag.removeprefix("v")
+    min_age = policy.min_age_days(owner) if check_cooldown else 0
+    if min_age > 0 and release.repo:
+        age = source_age_days(policy.elements[owner], original, original, tag=tag)
+        if age is not None and age < min_age:
+            raise DeferredUpdate(current, new, age, min_age)
     if release.generator:
         run(sys.executable, release.generator, tag.removeprefix("v"))
     else:
@@ -576,14 +699,18 @@ class Update:
 class Report:
     group: str
     updates: list[Update] = field(default_factory=list)
+    deferred: list[dict] = field(default_factory=list)
     failures: list[dict] = field(default_factory=list)
 
     def to_json(self) -> str:
-        return json.dumps({"group": self.group, "updates": [asdict(u) for u in self.updates],
+        return json.dumps({"group": self.group,
+                           "updates": [asdict(u) for u in self.updates],
+                           "deferred": self.deferred,
                            "failures": self.failures}, indent=2) + "\n"
 
 
-def finish(policy: Policy, owner: str, saved: dict, released: tuple | None) -> Update | None:
+def finish(policy: Policy, owner: str, saved: dict, released: tuple | None,
+           *, check_cooldown: bool = True) -> Update | None:
     """Check an owner's updated files and describe the update. Returns None
     (with the files restored) when nothing real changed; raises UpdateError
     to reject the update."""
@@ -594,6 +721,15 @@ def finish(policy: Policy, owner: str, saved: dict, released: tuple | None) -> U
     if not files or not any(substantive(saved[p].decode(), (ROOT / p).read_text()) for p in elements):
         restore(saved)
         return None
+    min_age = policy.min_age_days(owner) if check_cooldown else 0
+    rel = f"elements/{owner}"
+    if not released and min_age > 0 and rel in elements:
+        old_text = saved[rel].decode()
+        new_text = (ROOT / rel).read_text()
+        age = source_age_days(policy.elements[owner], old_text, new_text)
+        if age is not None and age < min_age:
+            old, new, _ = change_summary(old_text, new_text)
+            raise DeferredUpdate(old, new, age, min_age)
     for path in files:
         if path.startswith("elements/") and path.endswith(".bst"):
             check_patches(path.removeprefix("elements/"))
@@ -620,7 +756,8 @@ def is_major(old: str, new: str) -> bool:
     return bool(a and b and a[0] != b[0])
 
 
-def attempt(policy: Policy, owner: str, saved: dict, report: Report, move: bool) -> None:
+def attempt(policy: Policy, owner: str, saved: dict, report: Report, move: bool,
+            *, check_cooldown: bool = True) -> None:
     """Update one owner from `saved` (its files before any tracking). With
     `move`, run its updater first; otherwise a batch track already moved it."""
     entry = policy.elements[owner]
@@ -631,10 +768,16 @@ def attempt(policy: Policy, owner: str, saved: dict, report: Report, move: bool)
             if move and entry.hook == "junctions":
                 update_junctions()
             elif move and entry.release:
-                released = update_release(policy, owner)
+                released = update_release(policy, owner, check_cooldown=check_cooldown)
             elif move:
                 track(owner)
-            update = finish(policy, owner, saved, released)
+            update = finish(policy, owner, saved, released, check_cooldown=check_cooldown)
+    except DeferredUpdate as exc:
+        print(f"Deferred {owner}: {exc}", flush=True)
+        report.deferred.append({"element": owner, "old": exc.old, "new": exc.new,
+                                "age_days": round(exc.age_days, 1),
+                                "min_age_days": exc.min_age_days})
+        return
     except (OSError, ValueError, UpdateError, subprocess.CalledProcessError) as exc:
         reason = (f"`{' '.join(map(str, exc.cmd[:6]))}` exited {exc.returncode}; see the run log"
                   if isinstance(exc, subprocess.CalledProcessError) else str(exc))
@@ -646,7 +789,8 @@ def attempt(policy: Policy, owner: str, saved: dict, report: Report, move: bool)
         report.updates.append(update)
 
 
-def update_group(policy: Policy, group: str, owners: list[str]) -> Report:
+def update_group(policy: Policy, group: str, owners: list[str],
+                 *, check_cooldown: bool = True) -> Report:
     """Update `owners` of one group. Plain-tracked owners share one BuildStream
     session; each is then checked on its own. After a failed batch, the owners
     BuildStream reported (or, if it named none, every owner the batch left
@@ -663,11 +807,14 @@ def update_group(policy: Policy, group: str, owners: list[str]) -> Report:
         retry = getattr(exc, "failed", set()) or set(plain)
     for owner in owners:
         if owner not in plain:
-            attempt(policy, owner, before[owner], report, move=True)
+            attempt(policy, owner, before[owner], report, move=True,
+                    check_cooldown=check_cooldown)
         elif changed(before[owner]):
-            attempt(policy, owner, before[owner], report, move=False)
+            attempt(policy, owner, before[owner], report, move=False,
+                    check_cooldown=check_cooldown)
         elif owner in retry:
-            attempt(policy, owner, before[owner], report, move=True)
+            attempt(policy, owner, before[owner], report, move=True,
+                    check_cooldown=check_cooldown)
     return report
 
 
@@ -679,6 +826,8 @@ def main(argv: list[str] | None = None) -> int:
     select.add_argument("--element", help="update one owner and its followers")
     parser.add_argument("--skip", default="", help="space-separated owners to hold back")
     parser.add_argument("--list", action="store_true", help="print owners per group and exit")
+    parser.add_argument("--no-cooldown", action="store_true",
+                        help="bypass release cooldown checks")
     parser.add_argument("--report", type=Path, help="write the update report (JSON) here")
     args = parser.parse_args(argv)
     policy = load_policy()
@@ -705,12 +854,13 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = False
     for name, owners in groups.items():
-        report = update_group(policy, name, owners)
+        report = update_group(policy, name, owners, check_cooldown=not args.no_cooldown)
         if args.report:
             args.report.parent.mkdir(parents=True, exist_ok=True)
             args.report.write_text(report.to_json())
         failed |= bool(report.failures)
-        print(f"{name}: {len(report.updates)} updated, {len(report.failures)} failed", flush=True)
+        print(f"{name}: {len(report.updates)} updated, {len(report.deferred)} deferred, "
+              f"{len(report.failures)} failed", flush=True)
     if failed:
         print("Failed updates were restored to their starting contents.", file=sys.stderr)
         return 1

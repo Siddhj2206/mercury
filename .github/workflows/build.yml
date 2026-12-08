@@ -109,8 +109,7 @@ jobs:
         with:
           targets: ${{ matrix.targets }}
           cache-push: 'true'
-          # PAT first: GITHUB_TOKEN cannot always read user-namespace packages.
-          registry-token: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
+          registry-token: ${{ github.token }}
           log-name: buildstream-logs-${{ matrix.name }}
 
   # Assemble, export, rechunk, lint, and boot-test the image on one runner so
@@ -174,7 +173,7 @@ jobs:
         with:
           targets: ${{ github.event_name == 'pull_request' && 'oci/mercury.bst' || 'oci/mercury-base.bst' }}
           cache-push: 'false'
-          registry-token: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
+          registry-token: ${{ github.token }}
           budget-minutes: '270'
           log-name: buildstream-logs-x86_64
 
@@ -202,7 +201,7 @@ jobs:
         env:
           CACHE_PUSH: '0'
           REGISTRY_USER: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ secrets.CACHE_CLEANUP_TOKEN || github.token }}
+          REGISTRY_TOKEN: ${{ github.token }}
           CACHE_PROXY_STORE: ${{ runner.temp }}/cache-proxy
         run: just cache-proxy start
 

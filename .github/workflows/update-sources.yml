@@ -9,10 +9,10 @@ name: Update Sources
 # workflows). Groups with `automerge = true` are merged by
 # update-automerge.yml once those pass.
 #
-# OWNER SETUP: create a GitHub App with Contents, Pull requests and Issues
-# read/write on this repository, install it, then set the repository variable
-# UPDATES_APP_CLIENT_ID and the secret UPDATES_APP_PRIVATE_KEY. Without them
-# the PRs still open, but nothing runs on them or merges them.
+# OWNER SETUP: configure the updates GitHub App at organization or repository
+# level (Contents, Pull requests and Issues read/write) via UPDATES_APP_CLIENT_ID
+# and UPDATES_APP_PRIVATE_KEY. Without them, this workflow fails closed so PRs
+# never open without checks or merge eligibility.
 
 on:
   schedule:
@@ -27,6 +27,11 @@ on:
         default: 'all'
         type: choice
         options: [all, routine, core, junctions]
+      ignore_cooldown:
+        description: 'Bypass release cooldown (manual run)'
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -35,44 +40,56 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  update:
-    name: update (${{ matrix.group }})
+  plan:
+    name: plan
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    # The fallback when no App is configured: GITHUB_TOKEN pushes the branch
-    # and opens the PR.
-    permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [routine, core, junctions]
+    permissions: {}
+    outputs:
+      groups: ${{ steps.select.outputs.groups }}
     steps:
-      - name: Select group
-        id: gate
+      - name: Select groups to run
+        id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_GROUP: ${{ github.event.client_payload.group || inputs.group || 'all' }}
-          GROUP: ${{ matrix.group }}
         run: |
+          set -euo pipefail
           # Routine updates run daily; core and junctions run Mon & Thu UTC on
           # schedule (always runnable on-demand via dispatch).
-          if [ "$EVENT_NAME" = schedule ] && [ "$GROUP" != routine ]; then
+          ALL='["routine", "core", "junctions"]'
+          if [ "$EVENT_NAME" = schedule ]; then
             dow=$(date -u +%u)
-            if [ "$dow" != 1 ] && [ "$dow" != 4 ]; then
-              echo "Skipping scheduled $GROUP update (runs Monday & Thursday UTC)"
-              exit 0
+            if [ "$dow" = 1 ] || [ "$dow" = 4 ]; then
+              groups="$ALL"
+            else
+              groups='["routine"]'
             fi
+          elif [ "$INPUT_GROUP" = all ]; then
+            groups="$ALL"
+          elif printf '%s\n' routine core junctions | grep -Fxq "$INPUT_GROUP"; then
+            groups="[\"$INPUT_GROUP\"]"
+          else
+            echo "::error::Unknown group: $INPUT_GROUP"
+            exit 1
           fi
-          if [ "$INPUT_GROUP" = all ] || [ "$INPUT_GROUP" = "$GROUP" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
 
+  update:
+    name: update (${{ matrix.group }})
+    needs: plan
+    if: needs.plan.outputs.groups != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
       - name: Create App token
         id: app
-        if: steps.gate.outputs.run == 'true' && vars.UPDATES_APP_CLIENT_ID != ''
+        if: vars.UPDATES_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.UPDATES_APP_CLIENT_ID }}
@@ -81,50 +98,52 @@ jobs:
           permission-pull-requests: write
           permission-issues: write
 
-      - name: Warn about the missing App
-        if: steps.gate.outputs.run == 'true' && steps.app.outcome != 'success'
-        run: echo "::warning::No updates App configured; PRs will open without running their checks."
+      - name: Require updates App
+        if: steps.app.outcome != 'success'
+        run: |
+          echo "::error::UPDATES_APP_CLIENT_ID / UPDATES_APP_PRIVATE_KEY must be configured."
+          exit 1
 
       - name: Checkout repository
-        if: steps.gate.outputs.run == 'true'
         # update_pr.py pushes the branch with these credentials; the job
         # uploads no artifacts.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
           fetch-depth: 0
-          token: ${{ steps.app.outputs.token || github.token }}
+          token: ${{ steps.app.outputs.token }}
 
       - name: Setup Just
-        if: steps.gate.outputs.run == 'true'
         uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
           tool: just
 
       - name: Pull BuildStream container image
-        if: steps.gate.outputs.run == 'true'
         run: podman pull "$(just --evaluate bst2_image)"
 
       # A failed update is restored and listed in the PR; the step still
       # fails afterwards so the run shows red.
       - name: Update sources
         id: update
-        if: steps.gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GROUP: ${{ matrix.group }}
           # Space-separated owners to hold back, e.g. while an upstream
           # regression is fixed.
           SKIP: ${{ vars.UPDATES_SKIP }}
+          IGNORE_COOLDOWN: ${{ github.event_name == 'workflow_dispatch' && inputs.ignore_cooldown }}
         run: |
           status=0
-          just update-sources --group "$GROUP" --skip "$SKIP" \
+          extra=()
+          if [ "$IGNORE_COOLDOWN" = true ]; then
+            extra+=(--no-cooldown)
+          fi
+          just update-sources --group "$GROUP" --skip "$SKIP" "${extra[@]}" \
             --report "$RUNNER_TEMP/report.json" || status=$?
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Open or refresh the pull request
-        if: steps.gate.outputs.run == 'true'
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ ! -f "$RUNNER_TEMP/report.json" ]; then
@@ -133,7 +152,7 @@ jobs:
           python3 scripts/update_pr.py --report "$RUNNER_TEMP/report.json" --run-url "$RUN_URL"
 
       - name: Fail on failed updates
-        if: steps.gate.outputs.run == 'true' && steps.update.outputs.status != '0'
+        if: steps.update.outputs.status != '0'
         run: |
           echo "::error::Some updates failed; see the Update sources step. They are listed in the PR."
           exit 1
