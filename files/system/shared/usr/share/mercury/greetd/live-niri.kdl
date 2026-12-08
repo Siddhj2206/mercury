@@ -1,4 +1,8 @@
 // Minimal niri compositor config for Mercury live ISO installer session.
+xwayland-satellite {
+    off
+}
+
 hotkey-overlay {
     skip-at-startup
 }

@@ -1,5 +1,9 @@
 spawn-sh-at-startup "(/usr/bin/triton oobe || touch \"$TRITON_SETUP_FAILED\") 2>&1 | systemd-cat -t mercury-oobe; niri msg action quit --skip-confirmation"
 
+xwayland-satellite {
+    off
+}
+
 hotkey-overlay {
     skip-at-startup
 }
