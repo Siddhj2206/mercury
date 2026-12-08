@@ -1,0 +1,10 @@
+Mercury Default Wallpaper — Provenance & Licensing
+
+The bundled space wallpaper under /usr/share/backgrounds/mercury/ is a
+Public Domain U.S. government work.
+
+1. cosmic-cliffs.jpg
+   Title: "Cosmic Cliffs" in the Carina Nebula (NGC 3324, JWST NIRCam)
+   Credit: NASA, ESA, CSA, and STScI
+   License: Public Domain
+   Source: https://commons.wikimedia.org/wiki/File:NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg

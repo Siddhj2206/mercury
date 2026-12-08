@@ -13,7 +13,7 @@ depends:
 
   - gnome-build-meta.bst:gnomeos-deps/bootc.bst
   - boot/composefs-config.bst
-  - freedesktop-sdk.bst:vm/config/useradd-default.bst
+  - freedesktop-sdk.bst:components/shadow.bst
   - freedesktop-sdk.bst:vm/config/sudo.bst
 
 public:
@@ -52,6 +52,6 @@ public:
 
       - touch /etc/machine-id
       - |
-        for sh in /usr/bin/sh /usr/bin/bash; do
+        for sh in /usr/bin/sh /usr/bin/bash /usr/bin/fish; do
           grep -Fxq "$sh" /etc/shells || echo "$sh" >> /etc/shells
         done

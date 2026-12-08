@@ -16,3 +16,6 @@ depends:
 
 # Unprivileged nixpkgs-unstable package manager (nx v2).
 - system/nx.bst
+
+# Default nx CLI tool list, consumed by mercury-nx-preinstall.timer.
+- system/nx-preinstall.bst

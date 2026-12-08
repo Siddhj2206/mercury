@@ -278,6 +278,23 @@ class TestGreetdIpcAndRouting(unittest.TestCase):
                 {"type": "start_session", "cmd": ["/usr/bin/niri-session"], "env": []},
             )
 
+    def test_oobe_tui_reads_default_user_shell_from_useradd(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            missing = root / "missing"
+            self.assertEqual(oobe_tui.default_user_shell(missing), "/usr/bin/fish")
+
+            custom = root / "useradd"
+            custom.write_text("# comment\nSHELL=/usr/bin/zsh\n", encoding="utf-8")
+            self.assertEqual(oobe_tui.default_user_shell(custom), "/usr/bin/zsh")
+
+            invalid = root / "useradd-invalid"
+            invalid.write_text("SHELL=fish\n", encoding="utf-8")
+            self.assertEqual(oobe_tui.default_user_shell(invalid), "/usr/bin/fish")
+
+            repo_useradd = REPO_ROOT / "files/system/shared/etc/default/useradd"
+            self.assertEqual(oobe_tui.default_user_shell(repo_useradd), "/usr/bin/fish")
+
     def test_greetd_session_routes_by_markers(self) -> None:
         dispatcher = LIBEXEC / "greetd-session"
         with tempfile.TemporaryDirectory() as td:

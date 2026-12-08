@@ -1,0 +1,35 @@
+# System-wide interactive bash configuration.
+case $- in
+*i*) ;;
+*) return ;;
+esac
+
+if [ -r /usr/share/mercury/shell/path.sh ]; then
+    . /usr/share/mercury/shell/path.sh
+fi
+
+if ! shopt -q login_shell; then
+    for i in /etc/profile.d/*.sh; do
+        if [ -r "${i}" ]; then
+            . "${i}"
+        fi
+    done
+    unset i
+fi
+
+: "${PS1:=[\u@\h \W]\$ }"
+export PS1
+alias ls='ls --color=auto'
+
+HISTCONTROL=ignoreboth
+HISTSIZE=10000
+HISTFILESIZE=20000
+shopt -s histappend checkwinsize
+
+if ! shopt -oq posix && [ -r /usr/share/bash-completion/bash_completion ]; then
+    . /usr/share/bash-completion/bash_completion
+fi
+
+if [ -r /usr/share/mercury/shell/bashrc ]; then
+    . /usr/share/mercury/shell/bashrc
+fi

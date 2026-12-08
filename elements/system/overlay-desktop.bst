@@ -7,13 +7,17 @@
 #   ships /etc/greetd/config.toml -> Triton on VT1, a minimal pam.d
 #   built for this base, the preset, and default.target -> graphical)
 #   /etc/skel/.config              ghostty user defaults
+#   /etc/skel/.local/state/triton  default wallpaper choice for new users
 #   /etc/gtk-3.0                   GTK 3 settings
 #   /usr/lib/environment.d         Wayland and input method environment
 #   /usr/bin/xdg-open              GIO launcher for links and files
-#   /usr/lib/tmpfiles.d            seeds /var/lib/flatpak/overrides/global
+#   /usr/lib/tmpfiles.d            seeds Flatpak overrides and greeter wallpaper
+#   /usr/share/user-tmpfiles.d     seeds default wallpaper once for existing users
 #   /usr/share/applications        default mimeapps.list
+#   /usr/share/backgrounds/mercury bundled space wallpapers
 #   /usr/share/glib-2.0/schemas    theme gschema override
-#   /usr/share/mercury             ghostty base config, flatpak overrides
+#   /usr/share/licenses/mercury-wallpapers  wallpaper provenance and licenses
+#   /usr/share/mercury             ghostty base config, flatpak overrides, default wallpaper
 #   /usr/share/xdg-terminal-exec   ghostty as the terminal
 #
 # Triton seeds the niri config and enables its own unit from desktop/triton.bst.
@@ -37,4 +41,11 @@ config:
   - find "%{install-root}" -type f -exec chmod 644 {} +
   - find "%{install-root}" -type d -exec chmod 755 {} +
   - chmod 0755 "%{install-root}%{bindir}/xdg-open"
+  - |
+    wallpaper="$(cat "%{install-root}/usr/share/mercury/triton/default-wallpaper")"
+    test -f "%{install-root}${wallpaper}"
+    install -Dm644 "%{install-root}/usr/share/mercury/triton/default-wallpaper" \
+      "%{install-root}/etc/skel/.local/state/triton/wallpaper"
+    printf '# Seed the Triton login screen fallback wallpaper once; `L` leaves existing files alone.\nL /var/lib/triton-greeter/wallpaper - - - - %s\n' "${wallpaper}" | \
+      install -Dm644 /dev/stdin "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-wallpaper.conf"
   - "%{install-extra}"

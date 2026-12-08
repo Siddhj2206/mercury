@@ -4,7 +4,7 @@ sources:
 - kind: git_repo
   url: github:Siddhj2206/nx.git
   track: main
-  ref: 94b7587766cb2c0fbc674d7e72fcf6a9f6a125a2
+  ref: 77c5efa70232e34b97721ea34c617da4049b1b96
 
 # Generated from Cargo.lock by scripts/generate_cargo_sources.py.
 - kind: cargo2
@@ -511,19 +511,28 @@ config:
         end
     end
     set -gx NX_CURRENT "$nx_data/current"
-    fish_add_path --append --path "$NX_CURRENT/bin"
+    if not contains "$NX_CURRENT/bin" $PATH
+        set -gx --append PATH "$NX_CURRENT/bin"
+    end
+    if not contains "$NX_CURRENT/share/fish/vendor_completions.d" $fish_complete_path
+        set -g --append fish_complete_path "$NX_CURRENT/share/fish/vendor_completions.d"
+    end
+    set -gx --path PKG_CONFIG_PATH $PKG_CONFIG_PATH
     if not contains "$NX_CURRENT/lib/pkgconfig" $PKG_CONFIG_PATH
-        set -gx PKG_CONFIG_PATH "$NX_CURRENT/lib/pkgconfig" $PKG_CONFIG_PATH
+        set -gx --path PKG_CONFIG_PATH "$NX_CURRENT/lib/pkgconfig" $PKG_CONFIG_PATH
     end
+    set -gx --path CPATH $CPATH
     if not contains "$NX_CURRENT/include" $CPATH
-        set -gx CPATH "$NX_CURRENT/include" $CPATH
+        set -gx --path CPATH "$NX_CURRENT/include" $CPATH
     end
+    set -gx --path LD_RUN_PATH $LD_RUN_PATH
     if not contains "$NX_CURRENT/lib" $LD_RUN_PATH
-        set -gx LD_RUN_PATH $LD_RUN_PATH "$NX_CURRENT/lib"
+        set -gx --path LD_RUN_PATH $LD_RUN_PATH "$NX_CURRENT/lib"
     end
+    set -q XDG_DATA_DIRS; or set -gx --path XDG_DATA_DIRS /usr/local/share /usr/share
+    set -gx --path XDG_DATA_DIRS $XDG_DATA_DIRS
     if not contains "$NX_CURRENT/share" $XDG_DATA_DIRS
-        set -q XDG_DATA_DIRS; or set -gx XDG_DATA_DIRS /usr/local/share /usr/share
-        set -gx XDG_DATA_DIRS $XDG_DATA_DIRS "$NX_CURRENT/share"
+        set -gx --path XDG_DATA_DIRS $XDG_DATA_DIRS "$NX_CURRENT/share"
     end
     EOF
   - |

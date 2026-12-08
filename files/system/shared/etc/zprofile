@@ -1,0 +1,8 @@
+# System-wide zsh login profile.
+if [ -r /usr/share/mercury/shell/path.sh ]; then
+    . /usr/share/mercury/shell/path.sh
+fi
+
+if [ -r /etc/profile.d/nx.sh ]; then
+    . /etc/profile.d/nx.sh
+fi

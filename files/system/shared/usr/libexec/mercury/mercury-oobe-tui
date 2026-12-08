@@ -16,7 +16,10 @@ import socket
 import struct
 import subprocess
 import sys
+from pathlib import Path
 
+DEFAULT_USERADD = Path("/etc/default/useradd")
+FALLBACK_SHELL = "/usr/bin/fish"
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 HOSTNAME_RE = re.compile(r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
 
@@ -86,6 +89,22 @@ def prompt_non_empty(prompt: str, default: str = "") -> str:
             return val
 
 
+def default_user_shell(useradd_path: Path = DEFAULT_USERADD) -> str:
+    try:
+        lines = useradd_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return FALLBACK_SHELL
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("SHELL="):
+            value = line.split("=", 1)[1].strip().strip("\"'")
+            if value.startswith("/") and not any(ch.isspace() for ch in value):
+                return value
+    return FALLBACK_SHELL
+
+
 def create_homed_user(username: str, real_name: str, password: str) -> None:
     env = os.environ.copy()
     env["NEWPASSWORD"] = password
@@ -95,7 +114,7 @@ def create_homed_user(username: str, real_name: str, password: str) -> None:
         username,
         "--storage=subvolume",
         "--member-of=wheel",
-        "--shell=/usr/bin/bash",
+        f"--shell={default_user_shell()}",
     ]
     if real_name:
         cmd.append(f"--real-name={real_name}")

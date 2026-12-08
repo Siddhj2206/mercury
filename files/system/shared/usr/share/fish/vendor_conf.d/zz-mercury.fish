@@ -1,8 +1,12 @@
-# Mercury interactive defaults. Each tool is optional (install with `nx add`),
-# so every hook is guarded and a missing tool costs nothing.
+# Mercury shell defaults. Each tool is optional (install with `nx add` or
+# `nx preinstall`), so every hook is guarded and a missing tool costs nothing.
 # The zz- prefix matters: fish sources vendor_conf.d in name order, and this
 # must run after nx.fish puts nx's tools on PATH, or every `command -q` below
 # fails for tools installed with nx.
+
+if set -q HOME; and not contains "$HOME/.local/bin" $PATH
+    set -gx --prepend PATH "$HOME/.local/bin"
+end
 
 status is-interactive; or exit
 
@@ -13,6 +17,10 @@ set -q fish_greeting; or set -g fish_greeting
 command -q starship; and starship init fish | source
 command -q zoxide; and zoxide init fish | source
 command -q atuin; and atuin init fish | source
+
+if test "$MISE_FISH_AUTO_ACTIVATE" != 0; and test "$MISE_AUTO_ACTIVATE" != 0; and command -q mise
+    mise activate fish | source
+end
 
 if command -q eza
     alias ls 'eza --group-directories-first'
