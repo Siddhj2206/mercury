@@ -350,12 +350,19 @@ class PackCache:
                 f.write(tag + "\n")
 
     def upstream_has(self, uris: list[str], kind: str) -> bool:
+        # BuildStream pushes [strong_uri, weak_uri]. Query only uris[0] (the
+        # strong key): FetchBlob returns OK if *any* URI in the request exists,
+        # so passing both lets an unrelated upstream artifact with the same weak
+        # key fool us into skipping the push of a strong key upstream lacks.
+        strong = [uris[0]]
         for url, stub in self.upstreams:
             try:
                 if kind == "blob":
-                    resp = stub.FetchBlob(remote_asset_pb2.FetchBlobRequest(uris=uris), timeout=60)
+                    resp = stub.FetchBlob(remote_asset_pb2.FetchBlobRequest(uris=strong), timeout=60)
                 else:
-                    resp = stub.FetchDirectory(remote_asset_pb2.FetchDirectoryRequest(uris=uris), timeout=60)
+                    resp = stub.FetchDirectory(
+                        remote_asset_pb2.FetchDirectoryRequest(uris=strong), timeout=60
+                    )
             except grpc.RpcError as e:
                 if e.code() != grpc.StatusCode.NOT_FOUND:
                     LOG.warning("upstream %s: %s", url, e.code().name)

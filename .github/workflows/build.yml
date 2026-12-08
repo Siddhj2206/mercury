@@ -28,7 +28,10 @@ on:
         default: '0'
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, labeled]
+    # Omit `opened`: adding the `build` label (even at PR creation time via
+    # `gh pr create --label build` or the UI) fires `labeled`, avoiding a
+    # skipped run on every non-build PR and Renovate bump.
+    types: [synchronize, reopened, labeled]
 
 permissions: read-all
 
@@ -247,6 +250,39 @@ jobs:
           fi
           df -h /
 
+      # KVM is available on hosted runners. Start installing QEMU + pinned bcvk
+      # in the background so it overlaps with export, cache cleanup, and
+      # chunkify (~20s off the critical path). Wait and verify before boot-test.
+      - name: Install VM tooling (async)
+        env:
+          BCVK_VERSION: v0.22.0
+          BCVK_SHA256: eb72198c0d36fab75bfcadbb6794a87afa6f496a4da6b1b34d27728243fa6474
+        run: |
+          nohup bash -c '
+            set -euo pipefail
+            for i in 1 2 3; do
+              sudo apt-get update && sudo apt-get install -y qemu-system-x86 virtiofsd ovmf && break
+              [ "$i" = 3 ] && exit 1 || sleep 10
+            done
+            tarball="${RUNNER_TEMP}/bcvk.tar.gz"
+            curl -fsSL --retry 3 -o "$tarball" \
+              "https://github.com/bootc-dev/bcvk/releases/download/${BCVK_VERSION}/bcvk-x86_64-unknown-linux-gnu.tar.gz"
+            echo "${BCVK_SHA256}  ${tarball}" | sha256sum -c -
+            tar -xzf "$tarball" -C "${RUNNER_TEMP}"
+            sudo install -m755 "${RUNNER_TEMP}/bcvk-x86_64-unknown-linux-gnu" /usr/local/bin/bcvk
+            bcvk --version
+            # bcvk entrypoint bind-mounts /run inside its container. Ubuntu
+            # confines podman containers with AppArmor containers-default
+            # profile, whose silent `deny mount` makes that fail with EACCES.
+            # bcvk sets no AppArmor option, so run this throwaway runner
+            # containers unconfined (containers.conf(5): apparmor_profile).
+            sudo mkdir -p /etc/containers/containers.conf.d
+            printf "[containers]\napparmor_profile = \"unconfined\"\n" \
+              | sudo tee /etc/containers/containers.conf.d/50-bcvk-apparmor.conf
+            touch "${RUNNER_TEMP}/vm-tooling.ok"
+          ' </dev/null >"${RUNNER_TEMP}/vm-tooling.log" 2>&1 &
+          echo $! > "${RUNNER_TEMP}/vm-tooling.pid"
+
       # Export directly from the local BuildStream CAS populated above (no
       # localhost proxy needed). Keep the Secure Boot key present until export
       # finishes: it is a local BST source, so removing it earlier changes
@@ -276,33 +312,18 @@ jobs:
           BUILD_IMAGE_NAME="${IMAGE_NAME}" just lint
           BUILD_IMAGE_NAME="${IMAGE_NAME}" just swap-audit
 
-      # KVM is available on hosted runners. bcvk comes from its release
-      # binary, pinned by version and checksum, instead of compiling an
-      # unpinned git head on every run.
-      - name: Install VM tooling
-        env:
-          BCVK_VERSION: v0.22.0
-          BCVK_SHA256: eb72198c0d36fab75bfcadbb6794a87afa6f496a4da6b1b34d27728243fa6474
+      - name: Wait for VM tooling
         run: |
-          for i in 1 2 3; do
-            sudo apt-get update && sudo apt-get install -y qemu-system-x86 virtiofsd ovmf && break
-            [ "$i" = 3 ] && exit 1 || sleep 10
-          done
-          tarball="${RUNNER_TEMP}/bcvk.tar.gz"
-          curl -fsSL --retry 3 -o "$tarball" \
-            "https://github.com/bootc-dev/bcvk/releases/download/${BCVK_VERSION}/bcvk-x86_64-unknown-linux-gnu.tar.gz"
-          echo "${BCVK_SHA256}  ${tarball}" | sha256sum -c -
-          tar -xzf "$tarball" -C "${RUNNER_TEMP}"
-          sudo install -m755 "${RUNNER_TEMP}/bcvk-x86_64-unknown-linux-gnu" /usr/local/bin/bcvk
+          if [ -f "${RUNNER_TEMP}/vm-tooling.pid" ]; then
+            pid=$(cat "${RUNNER_TEMP}/vm-tooling.pid")
+            while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+          fi
+          if [ ! -f "${RUNNER_TEMP}/vm-tooling.ok" ]; then
+            echo "::error::Async VM tooling installation failed:"
+            cat "${RUNNER_TEMP}/vm-tooling.log" || true
+            exit 1
+          fi
           bcvk --version
-          # bcvk's entrypoint bind-mounts /run inside its container. Ubuntu
-          # confines podman containers with AppArmor's containers-default
-          # profile, whose silent `deny mount` makes that fail with EACCES.
-          # bcvk sets no AppArmor option, so run this throwaway runner's
-          # containers unconfined (containers.conf(5): apparmor_profile).
-          sudo mkdir -p /etc/containers/containers.conf.d
-          printf '[containers]\napparmor_profile = "unconfined"\n' \
-            | sudo tee /etc/containers/containers.conf.d/50-bcvk-apparmor.conf
 
       - name: Boot-test image in an ephemeral VM
         timeout-minutes: 15
