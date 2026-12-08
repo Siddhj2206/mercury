@@ -9,8 +9,8 @@ with this page.
 |---|---|---|
 | `validate.yml` | PRs and pushes to `main`, merge queue | Script checks, patch drift, BST element graph, zizmor workflow lint |
 | `build.yml` | Relevant pushes to `main`, `build`-labeled same-repo PRs, manual, self-dispatched continuations | Parallel BST slice builds (`slice`) → single `image` job (BST assemble → export → chunkify → lint → boot test; on `main` also read-only Secure-Boot sign, install-test, push `:sha`, keyless cosign sign+verify, tag `:latest` and `:VERSION.DATE`) → `sbom` attestation |
-| `update-sources.yml` | Daily schedule, manual | Updates `.bst` source pins per group in `updates.toml`; one PR per group |
-| `update-automerge.yml` | `Build Mercury` completes | Merges `automerge`-labeled update PRs after Validate and the boot-tested build pass on their head commit |
+| `update-sources.yml` | Daily schedule, dispatch | Plans active groups from `updates.toml` and opens one PR per updated group (3-day cooldown on third-party `routine` updates) |
+| `update-automerge.yml` | `Build Mercury` completes | Merges `automerge`-labeled update PRs after Validate, `zizmor`, bot authorship, and the boot-tested build pass on their head commit |
 | `build-health.yml` | Daily schedule, manual | Opens an issue when main stops publishing; closes it once main builds again |
 | `prune-bst-cache.yml` | Weekly schedule, manual (report only unless `delete`) | Deletes cache packs older than 30 days outside the image's closure |
 | `validate-renovate.yml` | Changes to `renovate.json5` | Config validation |
@@ -21,7 +21,7 @@ with this page.
 |---|---|---|
 | GitHub Actions pins, zizmor, renovate-config-validator | Renovate | Renovate merges once every check is green |
 | bst2 image digest (`Justfile`), bcvk release (`build.yml`) | Renovate | Labeled `build`; a person merges after the full build is green |
-| BuildStream sources, `routine` group | `update-sources.yml` | `auto/update-routine` PR; merges itself after the boot-tested build |
+| BuildStream sources, `routine` group | `update-sources.yml` | `auto/update-routine` PR; merges itself after the boot-tested build (third-party updates wait for 3-day cooldown; `triton`/`nx` apply immediately) |
 | BuildStream sources, `core` and `junctions` groups | `update-sources.yml` | `auto/update-core`, `auto/update-junctions` PRs; a person merges |
 
 Renovate covers versions outside BuildStream; it cannot re-pin source
@@ -30,24 +30,26 @@ checksums, regenerate cargo sources, or check patch queues, which
 `# renovate: datasource=... depName=...` comment is picked up automatically.
 
 Source updates commit one update per commit on `auto/update-<group>` and
-force-push it daily. A branch carrying a commit from anyone other than the bot
-is left alone, so a person can fix an update in place. An update PR is
-labeled `build`; `routine` PRs are also labeled `automerge` unless an update
-jumps a major version. `update-automerge.yml` merges only when the PR's head
-commit still matches the build, the `image` job (boot test) succeeded, and the
-`validate` check succeeded, and it rebases so each update stays a separate
-commit on main.
+force-push it daily (`core` and `junctions` run Mon & Thu UTC on schedule;
+the `plan` job avoids starting idle runners on other days). A branch carrying a
+commit from anyone other than the bot is left alone, so a person can fix an
+update in place. An update PR is labeled `build`; `routine` PRs are also
+labeled `automerge` unless an update jumps a major version. `update-automerge.yml`
+verifies `app/mercury-updates` PR authorship, bot-only commit emails, the `image`
+job (boot test), `validate`, and `zizmor` on the PR's exact head commit, and
+rebases so each update stays a separate commit on main. Manual runs can set
+`ignore_cooldown: true` on `workflow_dispatch` to bypass the 3-day cooldown.
 
-Both workflows use a GitHub App token: pushes and merges made with
-`GITHUB_TOKEN` start no workflows, so PRs would get no checks and merged
-updates would never publish. Without the App the updater still opens PRs, but
-nothing builds or merges them.
+Both workflows require the org-level updates App token: pushes and merges made
+with `GITHUB_TOKEN` start no workflows, so PRs would get no checks and merged
+updates would never publish. `update-sources.yml` fails closed if the App is
+unavailable.
 
 | Setting | Kind | Purpose |
 |---|---|---|
-| `UPDATES_APP_CLIENT_ID` | variable | Client ID of the updates App (Contents, Pull requests, Issues: write; Checks, Actions: read) |
-| `UPDATES_APP_PRIVATE_KEY` | secret | Private key of the updates App |
-| `UPDATES_SKIP` | variable | Space-separated owners to hold back, e.g. while an upstream release is broken |
+| `UPDATES_APP_CLIENT_ID` | org variable | Client ID of the updates App (Contents, Pull requests, Issues: write; Checks, Actions: read) |
+| `UPDATES_APP_PRIVATE_KEY` | org secret | Private key of the updates App |
+| `UPDATES_SKIP` | repo variable | Space-separated owners to hold back, e.g. while an upstream release is broken |
 
 ## Stream model
 
@@ -131,7 +133,7 @@ looks incomplete or more than half the cache would go.
 | Name | Where | Purpose |
 |---|---|---|
 | `MERCURY_SECURE_BOOT_KEY` (secret) | `build.yml` | PEM private key for Secure Boot chain signing, main only |
-| `CACHE_CLEANUP_TOKEN` (secret) | `build.yml`, `prune-bst-cache.yml` | Classic PAT with package read/write/delete for the artifact cache; falls back to `GITHUB_TOKEN`, which cannot always read user-namespace packages |
+| `CACHE_CLEANUP_TOKEN` (secret) | `prune-bst-cache.yml` | Classic PAT with package read/delete for weekly cache pruning (`build.yml` uses `GITHUB_TOKEN`) |
 
 PR jobs never receive `MERCURY_SECURE_BOOT_KEY` and never push; fork PRs are
 blocked from the `build` label gate entirely. The Secure Boot key is written

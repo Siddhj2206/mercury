@@ -32,11 +32,14 @@ class RenderTests(unittest.TestCase):
 
     def test_body_lists_updates_failures_and_policy(self):
         report = {"updates": [update("a.bst", note="review | this")],
+                  "deferred": [{"element": "c.bst", "old": "v1", "new": "v2",
+                                "age_days": 1.2, "min_age_days": 3}],
                   "failures": [{"element": "b.bst", "error": "boom"}]}
         text = update_pr.body(report, "routine", True, "https://run")
         self.assertIn("| `a.bst` | `v1` → `v2` |", text)
         self.assertIn("review \\| this", text)
         self.assertIn("- `b.bst`: boom", text)
+        self.assertIn("- `c.bst` (`v1` → `v2`): 1.2d old, needs 3d", text)
         self.assertIn("Merges itself", text)
         self.assertIn("A person reviews", update_pr.body(report, "core", False, ""))
 
