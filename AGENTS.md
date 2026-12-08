@@ -8,7 +8,7 @@ Live roadmap and work tracking live on the **[Mercury Stack](https://github.com/
 
 - **Mercury (this repo)** — immutable base OS: kernel, drivers, hardware support, boot/Secure Boot, systemd services, portals, and core desktop/container plumbing. Do not add standalone CLI tools or dev libraries here unless they require host system integration (udev rules, systemd units, PAM, D-Bus, polkit).
 - **`nx` (`../nx`)** — unprivileged user package layer backed by `nixpkgs-unstable` (`cache.nixos.org`). Owns daily CLI tools and C/Rust/gamedev libraries (`nx add <pkg>`).
-- **Triton (`Siddhj2206/triton`)** — graphical desktop/UI layer: shell, panel, launcher, notifications, greeter, lock screen, settings, and system monitor. Keep UI work in Triton rather than shell-script glue in Mercury.
+- **Triton (`projectsolstice/triton`)** — graphical desktop/UI layer: shell, panel, launcher, notifications, greeter, lock screen, settings, and system monitor. Keep UI work in Triton rather than shell-script glue in Mercury.
 
 ## Non-negotiable technical invariants
 

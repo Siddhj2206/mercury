@@ -19,7 +19,7 @@ to the dakota maintainers.
 
 ## What it is
 
-- niri scrollable-tiling Wayland compositor with the Triton desktop shell. [Triton](https://github.com/Siddhj2206/triton)
+- niri scrollable-tiling Wayland compositor with the Triton desktop shell. [Triton](https://github.com/projectsolstice/triton)
 - System libraries and toolchain from freedesktop-sdk, desktop stack from
   gnome-build-meta — no RPMs, no Containerfile, no dnf
 - Baseline x86-64 builds that reuse GNOME OS and freedesktop-sdk artifacts

@@ -2,7 +2,7 @@
 
 Mercury runs niri with Triton, greetd, GNOME and GTK portals, oo7 Secret
 Service, and the gcr SSH agent. `desktop/deps.bst` groups the desktop
-packages for the image layer. [Triton](https://github.com/Siddhj2206/triton)
+packages for the image layer. [Triton](https://github.com/projectsolstice/triton)
 
 | Element | Role |
 |---|---|
@@ -17,12 +17,12 @@ Triton's image setup command seeds the niri configuration under
 `/etc/skel/.config` during the BuildStream
 install phase. Use Triton's starter configuration and generated defaults as
 shipped. The same command enables `triton.service` with `niri.service`.
-Triton launches apps through niri so they get their own scopes. [Triton image setup](https://github.com/Siddhj2206/triton#images-and-packages)
+Triton launches apps through niri so they get their own scopes. [Triton image setup](https://github.com/projectsolstice/triton#images-and-packages)
 
 On VT1, greetd starts Triton's greeter wrapper as the dedicated `greeter`
 user. The wrapper starts a standalone compositor using Triton's greeter configuration.
 If it fails, agreety provides a text login on the same VT. Successful login
-runs the user's `niri-session` and its user services. [Triton greeter configuration](https://github.com/Siddhj2206/triton/blob/master/dist/greetd/niri.kdl)
+runs the user's `niri-session` and its user services. [Triton greeter configuration](https://github.com/projectsolstice/triton/blob/master/dist/greetd/niri.kdl)
 
 Mercury's greetd PAM service handles password login and unlocks oo7. The lock
 screen uses the password-only `triton-lock` service and the separate
@@ -45,7 +45,7 @@ and screen reading.
 Mercury supplies PipeWire and its PulseAudio command-line tools, NetworkManager,
 BlueZ, UPower, UDisks, GNOME and GTK portals, and ddcutil. Triton uses
 procps for Ghostty theme reloads and Mercury's GIO launcher for opening
-links and files. [Triton runtime checks](https://github.com/Siddhj2206/triton/blob/master/crates/triton/src/doctor.rs)
+links and files. [Triton runtime checks](https://github.com/projectsolstice/triton/blob/master/crates/triton/src/doctor.rs)
 
 ## Verification
 
