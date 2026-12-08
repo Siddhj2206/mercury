@@ -599,6 +599,108 @@ install-test $base_dir=base_dir:
     else
         echo "    could not mount ${lo}p2" >&2
     fi
+    sudo losetup -d "$lo"; lo=""
+
+    # Inject a temporary oneshot verification unit into the throwaway installed
+    # disk's writable /etc so a single UEFI boot exercises both the real install
+    # (composefs + OOBE) and all runtime service/config/homed assertions.
+    echo "==> Staging runtime verification unit on installed disk..."
+    lo=$(sudo losetup -f --show -P "$disk")
+    sudo mount "${lo}p2" "$mnt"
+    deploy_etc=$(sudo find "$mnt/ostree/deploy" -maxdepth 4 -type d -name etc | head -n1)
+    if [ -z "$deploy_etc" ]; then
+        sudo umount "$mnt"; sudo losetup -d "$lo"; lo=""; rmdir "$mnt"
+        echo "FAIL: could not locate deployment /etc on ${lo}p2" >&2
+        exit 1
+    fi
+    sudo mkdir -p "$deploy_etc/systemd/system/graphical.target.wants"
+    sudo tee "$deploy_etc/mercury-install-verify.sh" >/dev/null <<'VERIFY_EOF'
+    #!/usr/bin/env bash
+    set -u
+    echo "=== MERCURY_INSTALL_VERIFY_START ==="
+    # Wait briefly for greetd to launch triton under graphical.target.
+    for _ in $(seq 1 15); do
+        pgrep -u greeter -x triton >/dev/null 2>&1 && break
+        sleep 1
+    done
+    CHECKS=(
+        "graphical.target:systemctl is-active graphical.target"
+        "greetd:systemctl is-active greetd.service"
+        "bootc:bootc status"
+        "zram:test -e /sys/block/zram0"
+        "systemd-oomd:systemctl is-active systemd-oomd.service"
+        "systemd-homed:systemctl is-active systemd-homed.service"
+        "triton-greeter:pgrep -u greeter -x triton"
+        "triton-session:systemctl --global is-enabled triton.service"
+        "niri-defaults:niri validate --config /etc/skel/.config/niri/config.kdl"
+        "niri-greeter-config:niri validate --config /etc/greetd/triton-niri.kdl"
+        "niri-live-config:niri validate --config /usr/share/mercury/greetd/live-niri.kdl"
+        "niri-oobe-config:niri validate --config /usr/share/mercury/greetd/oobe-niri.kdl"
+        "oobe-helpers:test -x /usr/libexec/mercury/oobe-state -a -x /usr/libexec/mercury/mercury-oobe-finish -a -x /usr/bin/mercury-install"
+        "pam-homed-greetd:grep -Fq pam_systemd_home.so /etc/pam.d/greetd"
+        "pam-oo7-greetd:grep -Fq pam_oo7.so /etc/pam.d/greetd"
+        "pam-homed-lock:grep -Fq pam_systemd_home.so /etc/pam.d/triton-lock"
+        "homed-config:grep -Fq DefaultStorage=subvolume /usr/lib/systemd/homed.conf.d/10-mercury.conf"
+        "triton-tools:command -v pactl rfkill curl gsettings gapplication passwd ddcutil xdg-open pkill"
+        "triton-theming:test -r /usr/share/themes/adw-gtk3/gtk-3.0/gtk.css -a -r /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css"
+        "script-tools:command -v jq zstd"
+    )
+    PASS=0
+    FAIL=0
+    for check in "${CHECKS[@]}"; do
+        NAME="${check%%:*}"
+        CMD="${check#*:}"
+        if bash -c "$CMD" >/dev/null 2>&1; then
+            echo "  PASS ${NAME}"
+            PASS=$((PASS + 1))
+        else
+            echo "  FAIL ${NAME}"
+            if [ "$NAME" = triton-greeter ]; then
+                journalctl -b -t triton-greeter --no-pager || true
+            fi
+            FAIL=$((FAIL + 1))
+        fi
+    done
+    if mercury-install list-disks --json | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin)["disks"], list)' >/dev/null 2>&1; then
+        echo "  PASS mercury-install-json"
+        PASS=$((PASS + 1))
+    else
+        echo "  FAIL mercury-install-json"
+        FAIL=$((FAIL + 1))
+    fi
+    if NEWPASSWORD=mercury-smoke-pass homectl create --storage=directory --shell=/usr/bin/bash mercurytest >/dev/null 2>&1 \
+        && id mercurytest >/dev/null 2>&1 \
+        && test -f /var/lib/systemd/home/mercurytest.identity \
+        && homectl remove mercurytest >/dev/null 2>&1; then
+        echo "  PASS homed-lifecycle"
+        PASS=$((PASS + 1))
+    else
+        echo "  FAIL homed-lifecycle"
+        FAIL=$((FAIL + 1))
+    fi
+    if [ "$FAIL" -eq 0 ]; then
+        echo "MERCURY_INSTALL_VERIFY_PASS (${PASS} checks)"
+    else
+        echo "MERCURY_INSTALL_VERIFY_FAIL (${FAIL} failed, ${PASS} passed)"
+    fi
+    VERIFY_EOF
+    sudo chmod 0755 "$deploy_etc/mercury-install-verify.sh"
+    sudo tee "$deploy_etc/systemd/system/mercury-install-verify.service" >/dev/null <<'UNIT_EOF'
+    [Unit]
+    Description=Mercury install-test runtime verification
+    After=graphical.target greetd.service systemd-homed.service systemd-oomd.service
+
+    [Service]
+    Type=oneshot
+    ExecStart=/bin/bash /etc/mercury-install-verify.sh
+    StandardOutput=journal+console
+    StandardError=journal+console
+
+    [Install]
+    WantedBy=graphical.target
+    UNIT_EOF
+    sudo ln -sf ../mercury-install-verify.service "$deploy_etc/systemd/system/graphical.target.wants/mercury-install-verify.service"
+    sudo umount "$mnt"
     sudo losetup -d "$lo"; lo=""; rmdir "$mnt"
 
     code=""; vsrc=""
@@ -620,14 +722,16 @@ install-test $base_dir=base_dir:
     qpid=$!
 
     deadline=$(( $(date +%s) + ${INSTALL_TEST_TIMEOUT:-600} ))
-    # PID 1 logs "Startup finished in ..." once the default target is reached;
-    # agetty's ttyS0 reset can truncate the tail before "(userspace)", so also
-    # accept the prefix or the subsequent login prompt.
-    while ! sed 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g' "$log" 2>/dev/null | grep -Eaq "Startup finished in |mercury login:"; do
-        if ! $SUDO_CMD kill -0 "$qpid" 2>/dev/null; then echo "FAIL: VM exited before graphical.target" >&2; tail -50 "$log" >&2; exit 1; fi
-        if [ "$(date +%s)" -ge "$deadline" ]; then echo "FAIL: graphical.target not reached in time" >&2; tail -50 "$log" >&2; exit 1; fi
+    while ! sed 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g' "$log" 2>/dev/null | grep -Eaq "MERCURY_INSTALL_VERIFY_PASS|MERCURY_INSTALL_VERIFY_FAIL"; do
+        if ! $SUDO_CMD kill -0 "$qpid" 2>/dev/null; then echo "FAIL: VM exited before verification completed" >&2; tail -80 "$log" >&2; exit 1; fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then echo "FAIL: verification did not finish in time" >&2; tail -80 "$log" >&2; exit 1; fi
         sleep 5
     done
+    sed 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g' "$log" | awk '/MERCURY_INSTALL_VERIFY_START/,/MERCURY_INSTALL_VERIFY_(PASS|FAIL)/'
+    if grep -aq "MERCURY_INSTALL_VERIFY_FAIL" "$log"; then
+        echo "FAIL: runtime verification checks failed on installed image" >&2
+        exit 1
+    fi
     if ! grep -aq "Queued start job for default target graphical.target" "$log"; then
         echo "FAIL: the default target is not graphical.target" >&2
         exit 1
@@ -646,7 +750,7 @@ install-test $base_dir=base_dir:
         echo "FAIL: composefs objects failed fs-verity checks" >&2
         exit 1
     fi
-    echo "PASS: installed image boots to graphical.target + OOBE on the composefs backend"
+    echo "PASS: installed image boots to graphical.target + OOBE on composefs and passes all runtime checks"
 
 # ── End to end ───────────────────────────────────────────────────────
 [group('vm')]
