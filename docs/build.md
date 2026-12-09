@@ -9,7 +9,7 @@
 | `qemu` | VM boot | `brew install qemu` / package manager |
 | `virtiofsd` | `just boot-fast` only | Host package manager |
 | `bcvk` | Ephemeral VM from container (`boot-fast`, `boot-test`) | [Release binary](https://github.com/bootc-dev/bcvk/releases) or package manager |
-| ~100 GB disk, ~16 GB RAM | BST cache + parallel builds | — |
+| ~100 GB disk, ~16 GB RAM | BST cache + parallel builds | - |
 
 ### CPU baseline
 
@@ -38,8 +38,8 @@ See [BuildStream project options](https://docs.buildstream.build/master/format_p
 
 | Path | Purpose |
 |---|---|
-| `elements/freedesktop-sdk.bst` | fdsdk junction — pinned to a release tag |
-| `elements/gnome-build-meta.bst` | GBM junction — tracks a `gnome-*` branch |
+| `elements/freedesktop-sdk.bst` | fdsdk junction, pinned to a release tag |
+| `elements/gnome-build-meta.bst` | GBM junction, tracks a `gnome-*` branch |
 | `elements/deps.bst` | Top-level package stack, sectioned by directory |
 | `elements/overrides/` | Replacements wired into the junctions' `overrides:` |
 | `elements/kernel/`, `boot/` | Kernel, modules, Secure Boot chain, boot config |
@@ -48,28 +48,28 @@ See [BuildStream project options](https://docs.buildstream.build/master/format_p
 | `elements/apps/`, `input/`, `fonts/` | User-facing tools, input methods, fonts |
 | `elements/desktop/` | niri + Triton session stack |
 | `elements/build-tools/` | Build-only helper stacks (`sandbox-tools`) |
-| `elements/oci/` | OCI image assembly — layers + final image |
+| `elements/oci/` | OCI image assembly (layers + final image) |
 | `patches/linux/` | Kernel patches (via fdsdk linux element) |
 | `files/` | Static files installed by elements |
-| `.agents/skills/` | Agent skills — discovered and loaded on demand |
-| `Justfile` | All local dev commands — run `just --list` first |
+| `.agents/skills/` | Agent skills, discovered and loaded on demand |
+| `Justfile` | All local dev commands (run `just --list` first) |
 
 ## Dev loop
 
 ```bash
-just validate                  # graph check — always run first (~5 min, no build)
+just validate                  # graph check, always run first (~5 min, no build)
 
-just build                     # build+export the image — warm: minutes; cold: hours
+just build                     # build+export the image (warm: minutes; cold: hours)
 
-just lint                      # bootc container lint — must pass before PR
+just lint                      # bootc container lint (must pass before PR)
 
-just boot-test                 # automated smoke test — exits 0 on success
+just boot-test                 # automated smoke test (exits 0 on success)
 just boot-fast                 # interactive ephemeral VM via virtiofs (requires virtiofsd)
 
 just show-me-the-future        # full loop: build → export → disk image → QEMU VM
 ```
 
-First run is slow (cold BST cache). Subsequent runs are fast — BST caches by content hash.
+First run is slow (cold BST cache). Subsequent runs are fast because BST caches by content hash.
 
 ## Useful BST commands
 

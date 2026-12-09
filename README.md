@@ -21,7 +21,7 @@ maintainers.
 - niri scrollable-tiling Wayland compositor with the
   [Triton](https://github.com/projectsolstice/triton) desktop shell
 - System libraries and toolchain from `freedesktop-sdk`, desktop stack from
-  `gnome-build-meta` — no RPMs, no Containerfile, no `dnf`
+  `gnome-build-meta` (no RPMs, no Containerfile, no `dnf`)
 - Baseline `x86-64` builds that reuse GNOME OS and `freedesktop-sdk` caches
 - `systemd-boot`, Secure Boot signed, on bootc's composefs backend
 - Atomic image updates via `bootc`, pinned or rolled back by tag
@@ -31,7 +31,7 @@ maintainers.
 Mercury uses bootc's composefs backend rather than ostree
 ([ADR 0001](docs/adr/0001-sealed-uki-boot.md)). Because bootc cannot migrate
 an ostree install to composefs, `bootc switch` from another image will not
-work — install fresh onto a btrfs root.
+work. Install fresh onto a btrfs root.
 
 ```bash
 # Install to a disk from any machine with podman (wipes the disk):
@@ -46,7 +46,7 @@ bootc upgrade
 ```
 
 Each build publishes `:latest`, an immutable `:VERSION.DATE` tag, and a
-`:<commit-sha>` tag. To roll back, switch to an earlier dated tag — the
+`:<commit-sha>` tag. To roll back, switch to an earlier dated tag; the
 composefs backend does not roll back automatically yet.
 
 ## Secure Boot
@@ -79,7 +79,7 @@ for the workflow and [docs/build.md](docs/build.md) for details.
 ## Scope
 
 Single-maintainer personal OS. No `aarch64`, no NVIDIA variant, no gaming
-spin, no stable/next streams — one rolling `:latest`.
+spin, no stable/next streams: one rolling `:latest`.
 
 ## Known gaps
 

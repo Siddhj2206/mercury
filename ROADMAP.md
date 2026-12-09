@@ -14,9 +14,9 @@ Mercury is a personal, single-maintainer `x86_64` bootc desktop OS built around 
 
 ## Stack Boundaries
 
-- **`mercury`** — immutable base OS: kernel, drivers, boot/Secure Boot, `mercury-install`, offline live ISO, `systemd-homed` / OOBE plumbing, portals, and core desktop/container plumbing.
-- **`triton`** — graphical desktop layer: shell, panel, launcher, notifications, greeter, lock screen, OOBE/installer UI, settings, and system monitor.
-- **`kuiper`** — unprivileged `nixpkgs-unstable` package manager (`kpx`) for daily CLI tools and C/Rust/gamedev libraries.
+- **`mercury`**: immutable base OS (kernel, drivers, boot/Secure Boot, `mercury-install`, offline live ISO, `systemd-homed` / OOBE plumbing, portals, and core desktop/container plumbing).
+- **`triton`**: graphical desktop layer (shell, panel, launcher, notifications, greeter, lock screen, OOBE/installer UI, settings, and system monitor).
+- **`kuiper`**: unprivileged `nixpkgs-unstable` package manager (`kpx`) for daily CLI tools and C/Rust/gamedev libraries.
 
 ## Roadmap Phases
 

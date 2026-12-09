@@ -54,9 +54,9 @@ unavailable.
 
 One image, one stream. Every successful `main` build publishes:
 
-- `:<commit-sha>` — immutable, always
-- `:latest` — rolling stream tag
-- `:VERSION.DATE` (`YYYY.MM.DD`) — dated tag for pinning/rollback
+- `:<commit-sha>`: immutable, always
+- `:latest`: rolling stream tag
+- `:VERSION.DATE` (`YYYY.MM.DD`): dated tag for pinning/rollback
 
 There is no `testing`/`next`/`stable` promotion, no stable release workflow,
 and no rollback workflow: roll back by rebasing to a dated tag or reverting
@@ -115,7 +115,7 @@ To check a package's artifact key against the public caches locally, run
 `just bst artifact show --deps none <element>` (see
 [BuildStream artifact show](https://docs.buildstream.build/master/using_commands.html#bst-artifact-show)).
 `available` means an upstream cache hit. Use the default upstream remotes for
-local checks — the Mercury CI proxy fetches an artifact pack when its index is
+local checks, because the Mercury CI proxy fetches an artifact pack when its index is
 queried.
 
 `just test-cache-proxy` runs the proxy against an in-process fake registry
