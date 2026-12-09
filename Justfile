@@ -91,7 +91,7 @@ bst *ARGS:
 # Env: CACHE_REPO, CACHE_PUSH=1 (needs REGISTRY_USER/REGISTRY_TOKEN),
 #      CACHE_PROXY_STORE (pack scratch dir), CACHE_PROXY_LOG (stop: log copy).
 [group('build')]
-[doc('Start or stop the ghcr-backed BuildStream artifact cache proxy')]
+[doc('Start or stop the GHCR BuildStream cache proxy')]
 cache-proxy action="start":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -192,7 +192,7 @@ update-sources *FLAGS:
 # The Python test suites Validate (.github/workflows/validate.yml) runs.
 # Register a new suite here or CI never runs it.
 [group('check')]
-[doc('Run the Python test suites CI enforces')]
+[doc('Run the Python test suite')]
 test:
     python3 -m unittest scripts.test_ownership_metadata scripts.test_ownership_oci scripts.test_ownership_overlay scripts.test_ownership_recipes scripts.test_oci_append_layer
     python3 -m unittest scripts.test_update_sources scripts.test_update_pr
@@ -202,7 +202,7 @@ test:
 # Local stand-in for Validate: the test suites plus a graph check. CI runs
 # its own steps, so register CI-facing checks in `test` or validate.yml.
 [group('check')]
-[doc('Run the CI test suites plus bst show of the full graph')]
+[doc('Run tests and validate the full BuildStream graph')]
 validate:
     just test
     just bst show --deps all oci/mercury.bst
@@ -228,7 +228,7 @@ build:
 # Assumes the matching `just bst build` has already completed.
 # Used by: `just build` (after building) and CI (as a separate step).
 [group('build')]
-[doc('Check out the built OCI image from BuildStream into podman')]
+[doc('Export the built OCI image into podman')]
 export:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -492,7 +492,7 @@ boot-vm $base_dir=base_dir:
         -mon chardev=char0
 
 [group('vm')]
-[doc('Install the image via mercury-install (unencrypted + LUKS2), boot in QEMU, check composefs + OOBE + graphical.target')]
+[doc('Run unencrypted + LUKS2 install, OOBE, and boot checks in QEMU')]
 install-test $base_dir=base_dir:
     #!/usr/bin/env bash
     # The real install path: exercises mercury-install (GPT + ESP + btrfs +
@@ -778,7 +778,7 @@ install-test $base_dir=base_dir:
 
 # ── End to end ───────────────────────────────────────────────────────
 [group('vm')]
-[doc('Build, install to disk and boot in QEMU, end to end')]
+[doc('Build, install to disk, and boot in QEMU')]
 show-me-the-future: build generate-bootable-image boot-vm
 
 # ── Chunkah component ownership metadata ─────────────────────────────

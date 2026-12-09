@@ -6,32 +6,32 @@
 
 # Mercury
 
-A personal bootc OCI desktop: **niri** + **Triton**, assembled
-entirely from source with [BuildStream 2](https://buildstream.build/) on a
-GNOME-OS-style base (gnome-build-meta + freedesktop-sdk).
+A personal bootc OCI desktop: **niri** + **Triton**, built from source with
+[BuildStream 2](https://buildstream.build/) on top of `gnome-build-meta` and
+`freedesktop-sdk`.
 
-Mercury is a source-built fork (in the copy sense) of
-[projectbluefin/dakota](https://github.com/projectbluefin/dakota) — the
-Bluefin flagship re-imagined from source — itself descended from
-[neptuno](https://github.com/projectbluefin/neptuno)-era experiments.
-Credit for the build machinery, element layout, and patch discipline goes
-to the dakota maintainers.
+Mercury started as a fork of
+[projectbluefin/dakota](https://github.com/projectbluefin/dakota) (descended
+from [neptuno](https://github.com/projectbluefin/neptuno)). Credit for the
+build machinery, element layout, and patch discipline goes to the dakota
+maintainers.
 
 ## What it is
 
-- niri scrollable-tiling Wayland compositor with the Triton desktop shell. [Triton](https://github.com/projectsolstice/triton)
-- System libraries and toolchain from freedesktop-sdk, desktop stack from
-  gnome-build-meta — no RPMs, no Containerfile, no dnf
-- Baseline x86-64 builds that reuse GNOME OS and freedesktop-sdk artifacts
-- systemd-boot, Secure Boot signed, on bootc's composefs backend
+- niri scrollable-tiling Wayland compositor with the
+  [Triton](https://github.com/projectsolstice/triton) desktop shell
+- System libraries and toolchain from `freedesktop-sdk`, desktop stack from
+  `gnome-build-meta` — no RPMs, no Containerfile, no `dnf`
+- Baseline `x86-64` builds that reuse GNOME OS and `freedesktop-sdk` caches
+- `systemd-boot`, Secure Boot signed, on bootc's composefs backend
 - Atomic image updates via `bootc`, pinned or rolled back by tag
 
-## Install / update
+## Install and update
 
-Mercury uses bootc's composefs backend, not ostree
-([ADR 0001](docs/adr/0001-sealed-uki-boot.md)). bootc cannot move an
-ostree-backed install to composefs, so `bootc switch` from another bootc
-image does not work: install fresh, onto a btrfs root.
+Mercury uses bootc's composefs backend rather than ostree
+([ADR 0001](docs/adr/0001-sealed-uki-boot.md)). Because bootc cannot migrate
+an ostree install to composefs, `bootc switch` from another image will not
+work — install fresh onto a btrfs root.
 
 ```bash
 # Install to a disk from any machine with podman (wipes the disk):
@@ -41,43 +41,46 @@ sudo podman run --rm --privileged --pid=host \
     ghcr.io/projectsolstice/mercury:latest \
     bootc install to-disk --wipe /dev/sdX
 
-# Then, on the installed system:
+# On the installed system:
 bootc upgrade
 ```
 
-Images publish as `:latest` plus an immutable `:VERSION.DATE` tag per build;
-a `:<commit-sha>` tag is kept for exact reproduction. Roll back by switching
-to a dated tag: the composefs backend has no automatic rollback yet.
+Each build publishes `:latest`, an immutable `:VERSION.DATE` tag, and a
+`:<commit-sha>` tag. To roll back, switch to an earlier dated tag — the
+composefs backend does not roll back automatically yet.
 
 ## Secure Boot
 
-CI signs the kernel, its modules, systemd-boot and fwupd's EFI loader with
-Mercury's Secure Boot key, and boots through Fedora's shim. Enrolling the
-key is opt-in on the installed system:
-`sudo /usr/libexec/mercury-secure-boot enroll`.
+CI signs the kernel, kernel modules, `systemd-boot`, and `fwupd`'s EFI loader
+with Mercury's Secure Boot key, booting through Fedora's shim. Enroll the key
+on an installed system with:
+
+```bash
+sudo /usr/libexec/mercury-secure-boot enroll
+```
 
 ## Verify
 
 Images are signed keylessly with cosign. See [SECURITY.md](SECURITY.md) for
-the exact `cosign verify` invocation.
+verification commands.
 
 ## Building
 
 ```bash
-just build                     # BST build of oci/mercury.bst
-just export                    # export the OCI image into podman
-just boot-test                 # boot smoke test in an ephemeral VM
-just generate-bootable-image   # install to bootable.raw; boot it with just boot-vm
+just build                     # Build oci/mercury.bst
+just export                    # Export the OCI image into podman
+just boot-test                 # Boot smoke test in an ephemeral VM
+just generate-bootable-image   # Install to bootable.raw (boot with: just boot-vm)
 ```
 
-Requires podman, just, ~100 GB disk. See [AGENTS.md](AGENTS.md) for the full
-workflow and [docs/build.md](docs/build.md) for details.
+Requires `podman`, `just`, and ~100 GB of disk space. See [AGENTS.md](AGENTS.md)
+for the workflow and [docs/build.md](docs/build.md) for details.
 
 ## Scope
 
-Personal single-maintainer project. No aarch64, no NVIDIA variant, no
-gaming spin, no stable/next streams — one rolling `:latest`.
+Single-maintainer personal OS. No `aarch64`, no NVIDIA variant, no gaming
+spin, no stable/next streams — one rolling `:latest`.
 
 ## Known gaps
 
-See the [open issues](https://github.com/projectsolstice/mercury/issues).
+See [open issues](https://github.com/projectsolstice/mercury/issues).

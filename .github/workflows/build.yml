@@ -77,7 +77,7 @@ jobs:
             targets: deps.bst system/deps.bst
     name: slice (${{ matrix.name }})
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -89,7 +89,7 @@ jobs:
 
       # Reclaim preinstalled toolchain images asynchronously so BuildStream
       # starts pulling immediately instead of blocking ~1-2 min on `rm -rf`.
-      - name: Free runner disk space (async)
+      - name: Free disk space (async)
         run: |
           nohup sudo bash -c '
             rm -rf /usr/share/dotnet &
@@ -137,7 +137,7 @@ jobs:
       # main / dispatch, never on PR builds.
       SIGN: ${{ github.event_name != 'pull_request' }}
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -149,7 +149,7 @@ jobs:
 
       # Reclaim preinstalled toolchains in the background while BuildStream
       # assembles the image; wait for completion before export/chunkify.
-      - name: Free runner disk space (async)
+      - name: Free disk space (async)
         run: |
           nohup sudo bash -c '
             rm -rf /usr/share/dotnet &
@@ -167,7 +167,7 @@ jobs:
       # Slices already pushed every reusable package artifact to GHCR; keep
       # cache-push off here so we don't upload ~16 GB of ephemeral oci/*
       # assembly layers (~4.5 min saved per build).
-      - name: Build OCI image with BuildStream
+      - name: Build image
         id: bst
         uses: ./.github/actions/bst-build
         with:
@@ -180,7 +180,7 @@ jobs:
       # A cold build can need more than one job's worth of time. Each run
       # resumes from the cache, so continue automatically a bounded number
       # of times on main instead of waiting for someone to press re-run.
-      - name: Continue the build in a new run
+      - name: Dispatch continuation
         if: steps.bst.outputs.timed-out == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -196,7 +196,7 @@ jobs:
       # Read-only cache pass for Secure Boot signing: the signing key is staged
       # locally, so nothing built here may leave the runner. Most artifacts are
       # already in ~/.cache/buildstream from the step above.
-      - name: Start artifact cache (read-only for signing)
+      - name: Start cache proxy (read-only)
         if: env.SIGN == 'true'
         env:
           CACHE_PUSH: '0'
@@ -205,7 +205,7 @@ jobs:
           CACHE_PROXY_STORE: ${{ runner.temp }}/cache-proxy
         run: just cache-proxy start
 
-      - name: Generate BuildStream CI config (read-only for signing)
+      - name: Generate BST config (read-only)
         if: env.SIGN == 'true'
         uses: ./.github/actions/generate-bst-ci-config
         with:
@@ -214,7 +214,7 @@ jobs:
       # OWNER TODO: create repo secret MERCURY_SECURE_BOOT_KEY containing the
       # PEM private key from `just secure-boot-keygen`. Without it the
       # main-branch publish fails closed here.
-      - name: Write Secure Boot signing key
+      - name: Write Secure Boot key
         if: env.SIGN == 'true'
         env:
           MERCURY_SECURE_BOOT_KEY: ${{ secrets.MERCURY_SECURE_BOOT_KEY }}
@@ -226,21 +226,21 @@ jobs:
           umask 077
           printf '%s\n' "$MERCURY_SECURE_BOOT_KEY" > files/boot-keys/private/secure-boot.key
 
-      - name: Sign the Secure Boot chain
+      - name: Sign Secure Boot chain
         if: env.SIGN == 'true'
         env:
           BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
           BUILD_SECURE_BOOT_SIGNING: 'true'
         run: just bst build boot/secure-boot.bst kernel/signed-modules.bst
 
-      - name: Compose signed image
+      - name: Build signed image
         if: env.SIGN == 'true'
         env:
           BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
           BUILD_SECURE_BOOT_SIGNING: 'true'
         run: just bst build oci/mercury.bst
 
-      - name: Wait for async disk cleanup
+      - name: Wait for disk cleanup
         run: |
           if [ -f "${RUNNER_TEMP}/disk-cleanup.pid" ]; then
             pid=$(cat "${RUNNER_TEMP}/disk-cleanup.pid")
@@ -291,7 +291,7 @@ jobs:
       # localhost proxy needed). Keep the Secure Boot key present until export
       # finishes: it is a local BST source, so removing it earlier changes
       # oci/mercury.bst's cache key and causes `bst artifact checkout` to miss.
-      - name: Export OCI image from BuildStream
+      - name: Export OCI image
         env:
           BST_FLAGS: --no-interactive
           BUILD_IMAGE_NAME: ${{ env.IMAGE_NAME }}
@@ -299,11 +299,11 @@ jobs:
           OCI_IMAGE_REVISION: ${{ github.sha }}
         run: just export
 
-      - name: Remove Secure Boot signing key
+      - name: Remove Secure Boot key
         if: always() && env.SIGN == 'true'
         run: rm -f files/boot-keys/private/secure-boot.key
 
-      - name: Free the BuildStream cache
+      - name: Clear BuildStream cache
         run: |
           just cache-proxy stop
           sudo rm -rf "${HOME}/.cache/buildstream" &
@@ -331,7 +331,7 @@ jobs:
       # PR builds run the fast ephemeral boot-test (~1.5m). Main/dispatch runs
       # the unified install-test below, which exercises real unencrypted + LUKS2
       # installs, composefs, OOBE, and all runtime boot-test checks in one VM.
-      - name: Boot-test image in an ephemeral VM (PR only)
+      - name: Boot-test image (PR)
         if: env.SIGN != 'true'
         timeout-minutes: 15
         env:
@@ -340,7 +340,7 @@ jobs:
           BOOT_TEST_DIAGNOSE: "1"
         run: just boot-test
 
-      - name: Install-test and verify image in VM (main only)
+      - name: Install-test image (main)
         if: env.SIGN == 'true'
         env:
           INSTALL_TEST_TIMEOUT: "600"
@@ -372,7 +372,7 @@ jobs:
           echo "$GH_TOKEN" | podman login ghcr.io --username "$GH_ACTOR" --password-stdin \
             --compat-auth-file ~/.docker/config.json
 
-      - name: Push :sha to GHCR
+      - name: Push :sha
         if: env.SIGN == 'true'
         id: push
         env:
@@ -397,7 +397,7 @@ jobs:
         if: env.SIGN == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Sign image (keyless) and verify
+      - name: Sign and verify image
         if: env.SIGN == 'true'
         env:
           IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}
@@ -409,7 +409,7 @@ jobs:
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/build.yml@refs/heads/main" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
-      - name: Tag :latest and :VERSION.DATE
+      - name: Tag :latest and :DATE
         if: env.SIGN == 'true'
         env:
           IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}
@@ -440,7 +440,7 @@ jobs:
       # Generate and attest the SPDX SBOM on the same runner after publishing
       # (reusing checkout, just, and cosign). continue-on-error keeps SBOM
       # hiccups from failing an already-published release.
-      - name: Generate and attest SBOM (keyless)
+      - name: Generate and attest SBOM
         if: env.SIGN == 'true' && steps.push.outputs.digest != ''
         continue-on-error: true
         env:
