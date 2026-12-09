@@ -1135,6 +1135,6 @@ config:
   - |
     # Triton seeds niri with its own defaults and enables its user service.
     target/release/triton init --root "%{install-root}" --prefix "%{prefix}"
-    test -s "%{install-root}%{sysconfdir}/skel/.config/niri/triton/base.kdl"
+    test -s "%{install-root}%{sysconfdir}/skel/.config/niri/triton/binds.kdl"
     test -L "%{install-root}%{sysconfdir}/systemd/user/niri.service.wants/triton.service"
   - "%{install-extra}"
