@@ -49,6 +49,7 @@ config:
   - chmod 0755 %{install-root}/usr/libexec/mercury/{flatpak-notify,flatpak-preinstall,greetd-session,kuiper-preinstall,mercury-install,mercury-install-tui,mercury-oobe-finish,mercury-oobe-tui,oobe-state,update-notify,zram-setup}
   - ln -sf ../libexec/mercury/mercury-install "%{install-root}/usr/bin/mercury-install"
   - chmod 0755 "%{install-root}/usr/lib/systemd/system-generators/coreos-sulogin-force-generator"
+  - chmod 0755 "%{install-root}/usr/lib/NetworkManager/dispatcher.d/90-mercury-flatpak-preinstall"
   - chmod 0440 "%{install-root}/etc/sudoers.d/mercury-bootc"
   # System enablement, mirroring neptuno build/packages/base.toml.
   - |

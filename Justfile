@@ -408,9 +408,7 @@ generate-bootable-image $base_dir=base_dir $filesystem=filesystem:
         --filesystem "${filesystem}" \
         --wipe \
         --bootloader systemd \
-        --karg systemd.firstboot=no \
-        --karg splash \
-        --karg quiet
+        --karg systemd.firstboot=no
 
     echo "==> Bootable disk image ready: ${base_dir}/bootable.raw"
     sync
@@ -623,6 +621,10 @@ install-test $base_dir=base_dir:
     CHECKS=(
         "graphical.target:systemctl is-active graphical.target"
         "greetd:systemctl is-active greetd.service"
+        "plymouth:command -v plymouth plymouthd"
+        "plymouth-theme:test -r /usr/share/plymouth/themes/spinner/spinner.plymouth -a -r /usr/share/plymouth/themes/spinner/watermark.png"
+        "core-apps:command -v nautilus gnome-disks baobab gnome-text-editor"
+        "boot-kargs:grep -qw quiet /proc/cmdline && grep -qw splash /proc/cmdline && grep -qw loglevel=3 /proc/cmdline && grep -qw rd.udev.log_level=3 /proc/cmdline"
         "bootc:bootc status"
         "zram:test -e /sys/block/zram0"
         "systemd-oomd:systemctl is-active systemd-oomd.service"
@@ -1120,6 +1122,9 @@ boot-test: _ensure-bcvk
     CHECKS=(
         "graphical.target:systemctl is-active graphical.target"
         "greetd:systemctl is-active greetd.service"
+        "plymouth:command -v plymouth plymouthd"
+        "plymouth-theme:test -r /usr/share/plymouth/themes/spinner/spinner.plymouth -a -r /usr/share/plymouth/themes/spinner/watermark.png"
+        "core-apps:command -v nautilus gnome-disks baobab gnome-text-editor"
         "bootc:bootc status"
         "zram:test -e /sys/block/zram0"
         "systemd-oomd:systemctl is-active systemd-oomd.service"

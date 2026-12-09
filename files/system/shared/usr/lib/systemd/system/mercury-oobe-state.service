@@ -3,7 +3,7 @@ Description=Determine Mercury live/OOBE session mode before greetd
 DefaultDependencies=yes
 ConditionPathExists=!/var/lib/mercury/oobe-complete
 After=local-fs.target systemd-homed.service
-Before=greetd.service
+Before=plymouth-quit.service greetd.service
 
 [Service]
 Type=oneshot

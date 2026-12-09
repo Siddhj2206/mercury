@@ -26,7 +26,7 @@ config:
     # This along with the patches is required and has to match what gnome-build-meta is using
     freedesktop-sdk.bst: freedesktop-sdk.bst
 
-    # Replace the element so the OCI image doesn't have any apps
+    # Trim GNOME core apps to the native set kept on the image
     core/meta-gnome-core-apps.bst: overrides/meta-gnome-core-apps.bst
 
     # Override to track bootc ahead of gnome-build-meta upstream (gnome-50 is at v1.12.1)

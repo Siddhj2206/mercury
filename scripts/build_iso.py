@@ -114,7 +114,7 @@ OnFailureJobMode=isolate
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/libexec/mercury/live-mount
-StandardOutput=journal+console
+StandardOutput=journal
 StandardError=journal+console
 """
     entries = {
@@ -149,7 +149,8 @@ def render_loader_configs():
     return {
         "loader/loader.conf": "default mercury-live.conf\ntimeout 3\nconsole-mode auto\neditor no\n",
         "loader/entries/mercury-live.conf":
-            f"title   Install Mercury\n{entry}options rd.systemd.gpt_auto=0 mercury.live=1 quiet\n",
+            f"title   Install Mercury\n{entry}"
+            "options rd.systemd.gpt_auto=0 mercury.live=1 quiet splash loglevel=3 rd.udev.log_level=3\n",
         "loader/entries/mercury-live-serial.conf":
             f"title   Install Mercury (Serial Console)\n{entry}"
             "options rd.systemd.gpt_auto=0 mercury.live=1 console=ttyS0,115200n8 console=tty0 systemd.log_target=console\n",
