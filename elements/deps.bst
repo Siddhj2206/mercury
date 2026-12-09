@@ -7,6 +7,7 @@ depends:
   # ── boot ─────────────────────────────────────────────────────────────
   - boot/kexec-disable.bst
   - boot/bootc-install-config.bst
+  - boot/plymouth-mercury-theme.bst
   # efibootmgr and mokutil stay in every image: the Secure Boot tools in
   # the boot layer (oci/layers/boot-stack.bst) run them but cannot carry them.
   - boot/efibootmgr.bst

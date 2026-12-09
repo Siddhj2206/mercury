@@ -20,6 +20,12 @@ config:
     # spinner theme displays watermark.png as the boot logo.
     - install -Dm644 mercury-boot-logo.png "%{install-root}%{datadir}/plymouth/themes/spinner/watermark.png"
     - install -Dm644 mercury-boot-logo.png "%{install-root}%{datadir}/pixmaps/mercury-boot-logo.png"
+    - |
+      install -Dm644 /dev/null "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-plymouth.conf"
+      cat > "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-plymouth.conf" <<'EOF'
+      d /var/lib/plymouth 0755 root root -
+      d /var/spool/plymouth 0755 root root -
+      EOF
     - "%{install-extra}"
 
 public:

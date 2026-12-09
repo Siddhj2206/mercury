@@ -308,6 +308,169 @@ exit 0
         ).read_text()
         self.assertIn("cursor-theme='Adwaita'", gschema)
 
+    def test_plymouth_silent_boot_wiring(self):
+        kargs_cfg = tomllib.loads(
+            (ROOT / "files/system/shared/usr/lib/bootc/kargs.d/10-mercury.toml").read_text()
+        )
+        kargs = kargs_cfg.get("kargs")
+        self.assertEqual(kargs, ["quiet", "splash", "loglevel=3", "rd.udev.log_level=3"])
+        self.assertLess(kargs.index("quiet"), kargs.index("loglevel=3"))
+
+        defaults = (ROOT / "files/plymouth/plymouthd.defaults").read_text()
+        self.assertIn("Theme=spinner", defaults)
+        self.assertIn("ShowDelay=0", defaults)
+        self.assertIn("UseSimpledrmNoLuks=1", defaults)
+
+        deps = (ROOT / "elements/deps.bst").read_text()
+        self.assertIn("- boot/plymouth-mercury-theme.bst", deps)
+
+        theme_bst = (ROOT / "elements/boot/plymouth-mercury-theme.bst").read_text()
+        self.assertIn("tmpfiles.d/mercury-plymouth.conf", theme_bst)
+        self.assertIn("/var/lib/plymouth", theme_bst)
+        self.assertIn("/var/spool/plymouth", theme_bst)
+
+        patch_text = (
+            ROOT / "patches/gnome-build-meta/0005-initramfs-plymouth-spinner-theme.patch"
+        ).read_text()
+        self.assertIn("Upstream-Status:", patch_text)
+        self.assertIn("Exit:", patch_text)
+        self.assertIn("+    install_file /usr/share/plymouth/themes/spinner/spinner.plymouth", patch_text)
+
+        oobe_service = (
+            ROOT / "files/system/shared/usr/lib/systemd/system/mercury-oobe-state.service"
+        ).read_text()
+        self.assertIn("Before=plymouth-quit.service greetd.service", oobe_service)
+
+    def test_core_native_apps_and_mimeapps_wiring(self):
+        desktop_deps = (ROOT / "elements/desktop/deps.bst").read_text()
+        self.assertIn("- overrides/meta-gnome-core-apps.bst", desktop_deps)
+
+        core_apps = (ROOT / "elements/overrides/meta-gnome-core-apps.bst").read_text()
+        for elem in (
+            "gnome-build-meta.bst:core/nautilus.bst",
+            "gnome-build-meta.bst:core/gnome-disk-utility.bst",
+            "gnome-build-meta.bst:core/baobab.bst",
+            "gnome-build-meta.bst:core/gnome-text-editor.bst",
+            "gnome-build-meta.bst:core/gvfs-daemon.bst",
+            "gnome-build-meta.bst:core/gst-thumbnailers.bst",
+        ):
+            self.assertIn(elem, core_apps)
+
+        mimeapps = (
+            ROOT / "files/system/desktop/usr/share/applications/mimeapps.list"
+        ).read_text()
+        self.assertIn("inode/directory=org.gnome.Nautilus.desktop", mimeapps)
+        self.assertIn("text/plain=org.gnome.TextEditor.desktop", mimeapps)
+        self.assertIn("audio/mpeg=org.gnome.Decibels.desktop", mimeapps)
+        self.assertIn("audio/flac=org.gnome.Decibels.desktop", mimeapps)
+        self.assertIn("audio/ogg=org.gnome.Decibels.desktop", mimeapps)
+
+        preinstall = (
+            ROOT / "files/oci/mercury-flatpak/preinstall.d/mercury.preinstall"
+        ).read_text()
+        self.assertIn("[Flatpak Preinstall org.gnome.Decibels]", preinstall)
+
+    def test_flatpak_preinstall_units_and_dispatcher(self):
+        service = (
+            ROOT / "files/system/shared/usr/lib/systemd/system/mercury-flatpak-preinstall.service"
+        ).read_text()
+        self.assertIn("ConditionKernelCommandLine=!mercury.live=1", service)
+        self.assertNotIn("ConditionACPower=true", service)
+
+        timer = (
+            ROOT / "files/system/shared/usr/lib/systemd/system/mercury-flatpak-preinstall.timer"
+        ).read_text()
+        self.assertIn("OnBootSec=30s", timer)
+        self.assertIn("OnUnitInactiveSec=5min", timer)
+
+        overlay = (ROOT / "elements/system/overlay-shared.bst").read_text()
+        self.assertIn("chmod 0755", overlay)
+        self.assertIn("/usr/lib/NetworkManager/dispatcher.d/90-mercury-flatpak-preinstall", overlay)
+
+        dispatcher = (
+            ROOT
+            / "files/system/shared/usr/lib/NetworkManager/dispatcher.d/90-mercury-flatpak-preinstall"
+        )
+        subprocess.run(["bash", "-n", str(dispatcher)], check=True)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fake_bin = root / "bin"
+            state_dir = root / "state"
+            preinstall_dir = root / "preinstall.d"
+            fake_bin.mkdir()
+            state_dir.mkdir()
+            preinstall_dir.mkdir()
+
+            preinstall_file = preinstall_dir / "mercury.preinstall"
+            preinstall_file.write_text("[Flatpak Preinstall org.gnome.Calculator]\nBranch=stable\n")
+
+            cmdline = root / "cmdline"
+            cmdline.write_text("quiet splash\n", encoding="utf-8")
+
+            systemctl_log = root / "systemctl.log"
+            fake_systemctl = fake_bin / "systemctl"
+            fake_systemctl.write_text(
+                """#!/bin/sh
+if [ "$1" = "is-active" ]; then
+    [ "${GRAPHICAL_ACTIVE:-1}" = 1 ] && exit 0 || exit 3
+fi
+printf '%s\\n' "$*" >> "$SYSTEMCTL_LOG"
+exit 0
+""",
+                encoding="utf-8",
+            )
+            fake_systemctl.chmod(0o755)
+
+            base_env = {
+                "PATH": f"{fake_bin}:/usr/bin:/bin",
+                "MERCURY_CMDLINE": str(cmdline),
+                "MERCURY_STATE_DIR": str(state_dir),
+                "MERCURY_PREINSTALL_DIR": str(preinstall_dir),
+                "SYSTEMCTL_LOG": str(systemctl_log),
+            }
+
+            # 1. Skips loopback and virtual bridge interfaces.
+            for iface in ("lo", "virbr0"):
+                subprocess.run(["bash", str(dispatcher), iface, "up"], env=base_env, check=True)
+            self.assertFalse(systemctl_log.exists())
+
+            # 2. Skips on live ISO.
+            cmdline.write_text("mercury.live=1 quiet splash\n", encoding="utf-8")
+            subprocess.run(["bash", str(dispatcher), "wlan0", "up"], env=base_env, check=True)
+            self.assertFalse(systemctl_log.exists())
+            cmdline.write_text("quiet splash\n", encoding="utf-8")
+
+            # 3. Skips while graphical.target is inactive (during initial boot).
+            subprocess.run(
+                ["bash", str(dispatcher), "wlan0", "up"],
+                env={**base_env, "GRAPHICAL_ACTIVE": "0"},
+                check=True,
+            )
+            self.assertFalse(systemctl_log.exists())
+
+            # 4. Triggers on wlan0 up and FULL connectivity-change when unstamped.
+            subprocess.run(["bash", str(dispatcher), "wlan0", "up"], env=base_env, check=True)
+            subprocess.run(
+                ["bash", str(dispatcher), "", "connectivity-change"],
+                env={**base_env, "CONNECTIVITY_STATE": "FULL"},
+                check=True,
+            )
+            self.assertEqual(
+                systemctl_log.read_text().splitlines(),
+                [
+                    "start --no-block mercury-flatpak-preinstall.service",
+                    "start --no-block mercury-flatpak-preinstall.service",
+                ],
+            )
+
+            # 5. Skips once flatpak-preinstall.stamp matches the preinstall hash.
+            import hashlib
+            digest = hashlib.sha256(preinstall_file.read_bytes()).hexdigest()
+            (state_dir / "flatpak-preinstall.stamp").write_text(f"{digest}\n", encoding="utf-8")
+            subprocess.run(["bash", str(dispatcher), "wlan0", "up"], env=base_env, check=True)
+            self.assertEqual(len(systemctl_log.read_text().splitlines()), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

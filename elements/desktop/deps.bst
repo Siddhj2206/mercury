@@ -32,3 +32,6 @@ depends:
 
 # GlobalShortcutsProvider for niri global shortcuts
 - gnome-build-meta.bst:core/gnome-control-center.bst
+
+# Core native desktop apps (Files/Nautilus + GVfs, Disks, Disk Usage Analyzer, Text Editor)
+- overrides/meta-gnome-core-apps.bst

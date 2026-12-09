@@ -18,6 +18,9 @@ Branch=stable
 [Flatpak Preinstall org.gnome.Showtime]
 Branch=stable
 
+[Flatpak Preinstall org.gnome.Decibels]
+Branch=stable
+
 [Flatpak Preinstall org.gnome.Calculator]
 Branch=stable
 

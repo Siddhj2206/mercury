@@ -1,0 +1,21 @@
+Upstream-Status: Inappropriate [Mercury-specific default Plymouth theme]
+Exit: Drop if upstream gnome-build-meta copies spinner.plymouth into the initramfs.
+Subject: initramfs: include spinner.plymouth in 50-plymouth module
+
+Mercury sets Theme=spinner in plymouthd.defaults, while upstream's
+50-plymouth initramfs module only installs bgrt.plymouth and spinner/*.png.
+Without spinner.plymouth, plymouthd fails to load the spinner theme in
+the initramfs and falls back to the text details view.
+
+diff --git a/files/gnomeos/generate-initramfs/modules/50-plymouth/module.sh b/files/gnomeos/generate-initramfs/modules/50-plymouth/module.sh
+index 9f2a5fb..a6f59ea 100644
+--- a/files/gnomeos/generate-initramfs/modules/50-plymouth/module.sh
++++ b/files/gnomeos/generate-initramfs/modules/50-plymouth/module.sh
+@@ -34,6 +34,7 @@ install() {
+ 
+     install_file /usr/share/plymouth/plymouthd.defaults
+     install_file /usr/share/plymouth/themes/bgrt/bgrt.plymouth
++    install_file /usr/share/plymouth/themes/spinner/spinner.plymouth
+     install_file /usr/lib/${multiarch}/plymouth/two-step.so
+     install_file /usr/lib/${multiarch}/plymouth/label-pango.so
+     install_file /usr/lib/${multiarch}/plymouth/renderers/drm.so
