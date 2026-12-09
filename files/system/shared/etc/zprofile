@@ -3,6 +3,6 @@ if [ -r /usr/share/mercury/shell/path.sh ]; then
     . /usr/share/mercury/shell/path.sh
 fi
 
-if [ -r /etc/profile.d/nx.sh ]; then
-    . /etc/profile.d/nx.sh
+if [ -r /etc/profile.d/kuiper.sh ]; then
+    . /etc/profile.d/kuiper.sh
 fi

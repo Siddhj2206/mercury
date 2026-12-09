@@ -1,8 +1,8 @@
-# Mercury shell defaults. Each tool is optional (install with `nx add` or
-# `nx preinstall`), so every hook is guarded and a missing tool costs nothing.
+# Mercury shell defaults. Each tool is optional (install with `kuiper add` or
+# `kuiper preinstall`), so every hook is guarded and a missing tool costs nothing.
 # The zz- prefix matters: fish sources vendor_conf.d in name order, and this
-# must run after nx.fish puts nx's tools on PATH, or every `command -q` below
-# fails for tools installed with nx.
+# must run after kuiper.fish puts kuiper's tools on PATH, or every `command -q` below
+# fails for tools installed with kuiper.
 
 if set -q HOME; and not contains "$HOME/.local/bin" $PATH
     set -gx --prepend PATH "$HOME/.local/bin"

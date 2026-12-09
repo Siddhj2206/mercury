@@ -95,7 +95,7 @@ it locally from a feature branch with a clean working tree:
 ```bash
 just update-sources --list                    # owners per group, no network or writes
 just update-sources --group routine           # one group
-just update-sources --element system/nx.bst    # one owner and its followers
+just update-sources --element system/kuiper.bst    # one owner and its followers
 just update-sources --group core --skip "kernel/linux-fdsdk.bst"
 
 git diff

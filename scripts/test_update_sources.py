@@ -44,7 +44,7 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(policy.groups["core"].automerge)
         self.assertFalse(policy.groups["junctions"].automerge)
         self.assertEqual(policy.min_age_days("desktop/triton.bst"), 0)
-        self.assertEqual(policy.min_age_days("system/nx.bst"), 0)
+        self.assertEqual(policy.min_age_days("system/kuiper.bst"), 0)
         self.assertEqual(policy.min_age_days("apps/kanata.bst"), 3)
 
     def test_every_listed_element_exists(self):
@@ -125,7 +125,7 @@ class SelectionTests(unittest.TestCase):
         owners = update.call_args.args[2]
         self.assertNotIn("apps/ydotool.bst", owners)
         self.assertNotIn("apps/kanata.bst", owners)
-        self.assertIn("system/nx.bst", owners)
+        self.assertIn("system/kuiper.bst", owners)
 
 
 class PinTests(unittest.TestCase):

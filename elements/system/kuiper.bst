@@ -2,9 +2,9 @@ kind: manual
 
 sources:
 - kind: git_repo
-  url: github:projectsolstice/nx.git
+  url: github:projectsolstice/kuiper.git
   track: main
-  ref: 77c5efa70232e34b97721ea34c617da4049b1b96
+  ref: 6532aaa698a3f5fc67504bbe4ee727d52844bc53
 
 # Generated from Cargo.lock by scripts/generate_cargo_sources.py.
 - kind: cargo2
@@ -488,59 +488,60 @@ variables:
 
 config:
   build-commands:
-  - cargo build --release --frozen --offline -p nx-cli -p nx-shim
+  - cargo build --release --frozen --offline -p kuiper-cli -p kuiper-shim
 
   install-commands:
-  - install -Dm755 target/release/nx "%{install-root}%{bindir}/nx"
-  - install -Dm755 target/release/nx-shim "%{install-root}%{bindir}/nx-shim"
-  - install -Dm644 shell/nx.sh "%{install-root}%{sysconfdir}/profile.d/nx.sh"
-  - install -Dm644 LICENSE "%{install-root}%{datadir}/licenses/nx/LICENSE"
+  - install -Dm755 target/release/kuiper "%{install-root}%{bindir}/kuiper"
+  - ln -sf kuiper "%{install-root}%{bindir}/kpx"
+  - install -Dm755 target/release/kuiper-shim "%{install-root}%{bindir}/kuiper-shim"
+  - install -Dm644 shell/kuiper.sh "%{install-root}%{sysconfdir}/profile.d/kuiper.sh"
+  - install -Dm644 LICENSE "%{install-root}%{datadir}/licenses/kuiper/LICENSE"
   - |
-    cat <<EOF | install -Dm644 /dev/stdin "%{install-root}%{indep-libdir}/tmpfiles.d/nx.conf"
+    cat <<EOF | install -Dm644 /dev/stdin "%{install-root}%{indep-libdir}/tmpfiles.d/kuiper.conf"
     d /var/nix 0755 root root -
     d /var/nix/store 1777 root root -
     EOF
   - |
-    cat <<'EOF' | install -Dm644 /dev/stdin "%{install-root}%{datadir}/fish/vendor_conf.d/nx.fish"
-    set -l nx_data $NX_DATA_DIR
-    if test -z "$nx_data"
+    cat <<'EOF' | install -Dm644 /dev/stdin "%{install-root}%{datadir}/fish/vendor_conf.d/kuiper.fish"
+    set -l kuiper_data $KUIPER_DATA_DIR
+    if test -z "$kuiper_data"
         if set -q XDG_DATA_HOME; and test -n "$XDG_DATA_HOME"
-            set nx_data "$XDG_DATA_HOME/nx"
+            set kuiper_data "$XDG_DATA_HOME/kuiper"
         else
-            set nx_data "$HOME/.local/share/nx"
+            set kuiper_data "$HOME/.local/share/kuiper"
         end
     end
-    set -gx NX_CURRENT "$nx_data/current"
-    if not contains "$NX_CURRENT/bin" $PATH
-        set -gx --append PATH "$NX_CURRENT/bin"
+    set -gx KUIPER_CURRENT "$kuiper_data/current"
+    if not contains "$KUIPER_CURRENT/bin" $PATH
+        set -gx --append PATH "$KUIPER_CURRENT/bin"
     end
-    if not contains "$NX_CURRENT/share/fish/vendor_completions.d" $fish_complete_path
-        set -g --append fish_complete_path "$NX_CURRENT/share/fish/vendor_completions.d"
+    if not contains "$KUIPER_CURRENT/share/fish/vendor_completions.d" $fish_complete_path
+        set -g --append fish_complete_path "$KUIPER_CURRENT/share/fish/vendor_completions.d"
     end
     set -gx --path PKG_CONFIG_PATH $PKG_CONFIG_PATH
-    if not contains "$NX_CURRENT/lib/pkgconfig" $PKG_CONFIG_PATH
-        set -gx --path PKG_CONFIG_PATH "$NX_CURRENT/lib/pkgconfig" $PKG_CONFIG_PATH
+    if not contains "$KUIPER_CURRENT/lib/pkgconfig" $PKG_CONFIG_PATH
+        set -gx --path PKG_CONFIG_PATH "$KUIPER_CURRENT/lib/pkgconfig" $PKG_CONFIG_PATH
     end
     set -gx --path CPATH $CPATH
-    if not contains "$NX_CURRENT/include" $CPATH
-        set -gx --path CPATH "$NX_CURRENT/include" $CPATH
+    if not contains "$KUIPER_CURRENT/include" $CPATH
+        set -gx --path CPATH "$KUIPER_CURRENT/include" $CPATH
     end
     set -gx --path LD_RUN_PATH $LD_RUN_PATH
-    if not contains "$NX_CURRENT/lib" $LD_RUN_PATH
-        set -gx --path LD_RUN_PATH $LD_RUN_PATH "$NX_CURRENT/lib"
+    if not contains "$KUIPER_CURRENT/lib" $LD_RUN_PATH
+        set -gx --path LD_RUN_PATH $LD_RUN_PATH "$KUIPER_CURRENT/lib"
     end
     set -q XDG_DATA_DIRS; or set -gx --path XDG_DATA_DIRS /usr/local/share /usr/share
     set -gx --path XDG_DATA_DIRS $XDG_DATA_DIRS
-    if not contains "$NX_CURRENT/share" $XDG_DATA_DIRS
-        set -gx --path XDG_DATA_DIRS $XDG_DATA_DIRS "$NX_CURRENT/share"
+    if not contains "$KUIPER_CURRENT/share" $XDG_DATA_DIRS
+        set -gx --path XDG_DATA_DIRS $XDG_DATA_DIRS "$KUIPER_CURRENT/share"
     end
     EOF
   - |
-    cat <<'EOF' | install -Dm644 /dev/stdin "%{install-root}%{indep-libdir}/environment.d/60-nx.conf"
-    PATH=${PATH}:${HOME}/.local/share/nx/current/bin
-    PKG_CONFIG_PATH=${HOME}/.local/share/nx/current/lib/pkgconfig:${PKG_CONFIG_PATH}
-    CPATH=${HOME}/.local/share/nx/current/include:${CPATH}
-    LD_RUN_PATH=${LD_RUN_PATH}:${HOME}/.local/share/nx/current/lib
-    XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${HOME}/.local/share/nx/current/share
+    cat <<'EOF' | install -Dm644 /dev/stdin "%{install-root}%{indep-libdir}/environment.d/60-kuiper.conf"
+    PATH=${PATH}:${HOME}/.local/share/kuiper/current/bin
+    PKG_CONFIG_PATH=${HOME}/.local/share/kuiper/current/lib/pkgconfig:${PKG_CONFIG_PATH}
+    CPATH=${HOME}/.local/share/kuiper/current/include:${CPATH}
+    LD_RUN_PATH=${LD_RUN_PATH}:${HOME}/.local/share/kuiper/current/lib
+    XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${HOME}/.local/share/kuiper/current/share
     EOF
   - "%{install-extra}"

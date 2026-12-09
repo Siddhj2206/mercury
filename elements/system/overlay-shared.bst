@@ -1,7 +1,7 @@
 # Mercury shared system overlay (files/system/shared).
 #
 # Ported from neptuno/system_files/shared with neptuno->mercury renames and
-# the Nix integration dropped (nx owns the package-manager story). Contents:
+# the Nix integration dropped (kuiper owns the package-manager story). Contents:
 #
 #   /etc/default/useradd                    default user login shell (/usr/bin/fish)
 #   /etc/{profile,bashrc,zprofile,zshrc}  shell startup defaults
@@ -13,10 +13,10 @@
 #   /usr/lib/bootc/kargs.d                fresh-install kernel args
 #   /usr/lib/environment.d, sysctl.d, journald.conf.d
 #   /usr/lib/systemd/oomd.conf.d, *.slice.d   systemd-oomd policy
-#   /usr/libexec/mercury/*                flatpak-preinstall, nx-preinstall, update-notify
+#   /usr/libexec/mercury/*                flatpak-preinstall, kuiper-preinstall, update-notify
 #   /usr/lib/systemd/system*              mercury-* units + drop-ins,
 #                                       coreos-sulogin-force-generator
-#   /usr/lib/systemd/user                 mercury-update-notify, mercury-nx-preinstall user units
+#   /usr/lib/systemd/user                 mercury-update-notify, mercury-kuiper-preinstall user units
 #   /usr/share/fish/vendor_conf.d         interactive-shell defaults
 #   /usr/share/mercury/shell              shared interactive bash/zsh defaults
 #   /usr/share/mercury/justfile
@@ -46,7 +46,7 @@ config:
   - find "%{install-root}" -type f -exec chmod 644 {} +
   - find "%{install-root}" -type d -exec chmod 755 {} +
   - chmod 0755 "%{install-root}/usr/bin/mercury"
-  - chmod 0755 %{install-root}/usr/libexec/mercury/{flatpak-notify,flatpak-preinstall,greetd-session,mercury-install,mercury-install-tui,mercury-oobe-finish,mercury-oobe-tui,nx-preinstall,oobe-state,update-notify,zram-setup}
+  - chmod 0755 %{install-root}/usr/libexec/mercury/{flatpak-notify,flatpak-preinstall,greetd-session,kuiper-preinstall,mercury-install,mercury-install-tui,mercury-oobe-finish,mercury-oobe-tui,oobe-state,update-notify,zram-setup}
   - ln -sf ../libexec/mercury/mercury-install "%{install-root}/usr/bin/mercury-install"
   - chmod 0755 "%{install-root}/usr/lib/systemd/system-generators/coreos-sulogin-force-generator"
   - chmod 0440 "%{install-root}/etc/sudoers.d/mercury-bootc"
@@ -82,6 +82,6 @@ config:
            "${userdir}/default.target.wants/oo7-daemon.service"
     ln -sf ../mercury-update-notify.timer \
            "${userdir}/timers.target.wants/mercury-update-notify.timer"
-    ln -sf ../mercury-nx-preinstall.timer \
-           "${userdir}/timers.target.wants/mercury-nx-preinstall.timer"
+    ln -sf ../mercury-kuiper-preinstall.timer \
+           "${userdir}/timers.target.wants/mercury-kuiper-preinstall.timer"
   - "%{install-extra}"

@@ -14,8 +14,8 @@ depends:
 # Default Flatpak set, consumed by mercury-flatpak-preinstall.timer.
 - system/flatpaks.bst
 
-# Unprivileged nixpkgs-unstable package manager (nx v2).
-- system/nx.bst
+# Unprivileged nixpkgs-unstable package manager (kuiper / kpx).
+- system/kuiper.bst
 
-# Default nx CLI tool list, consumed by mercury-nx-preinstall.timer.
-- system/nx-preinstall.bst
+# Default kuiper CLI tool list, consumed by mercury-kuiper-preinstall.timer.
+- system/kuiper-preinstall.bst

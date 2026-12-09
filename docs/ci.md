@@ -21,7 +21,7 @@ with this page.
 |---|---|---|
 | GitHub Actions pins, zizmor, renovate-config-validator | Renovate | Renovate merges once every check is green |
 | bst2 image digest (`Justfile`), bcvk release (`build.yml`) | Renovate | Labeled `build`; a person merges after the full build is green |
-| BuildStream sources, `routine` group | `update-sources.yml` | `auto/update-routine` PR; merges itself after the boot-tested build (third-party updates wait for 3-day cooldown; `triton`/`nx` apply immediately) |
+| BuildStream sources, `routine` group | `update-sources.yml` | `auto/update-routine` PR; merges itself after the boot-tested build (third-party updates wait for 3-day cooldown; `triton`/`kuiper` apply immediately) |
 | BuildStream sources, `core` and `junctions` groups | `update-sources.yml` | `auto/update-core`, `auto/update-junctions` PRs; a person merges |
 
 Renovate covers versions outside BuildStream; it cannot re-pin source

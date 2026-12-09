@@ -1,8 +1,8 @@
 # Fifteen seconds after user login, then every 15 minutes so any newly added
 # preinstalls or post-OOBE Wi-Fi connections converge automatically. Once
-# applied, `nx preinstall` exits immediately with zero network traffic.
+# applied, `kuiper preinstall` exits immediately with zero network traffic.
 [Unit]
-Description=Preinstall Mercury's default nx tools
+Description=Preinstall Mercury's default kuiper tools
 ConditionUser=!@system
 ConditionKernelCommandLine=!mercury.live=1
 

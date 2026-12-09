@@ -1,0 +1,14 @@
+# Preinstalls /usr/share/kuiper/preinstall.d/*.toml CLI tools into the user's kuiper
+# profile after login. Started by its timer so login never blocks on network.
+[Unit]
+Description=Preinstall Mercury's default kuiper tools
+ConditionUser=!@system
+ConditionKernelCommandLine=!mercury.live=1
+ConditionPathIsDirectory=/usr/share/kuiper/preinstall.d
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/mercury/kuiper-preinstall
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=20

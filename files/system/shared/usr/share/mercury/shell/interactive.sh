@@ -1,6 +1,6 @@
 # Mercury interactive tool defaults shared by bash and zsh.
 # Usage: . /usr/share/mercury/shell/interactive.sh <bash|zsh>
-# Each tool is optional (installed via `nx add` or `nx preinstall`).
+# Each tool is optional (installed via `kuiper add` or `kuiper preinstall`).
 __mercury_shell="${1:-}"
 case "${__mercury_shell}" in
 bash|zsh) ;;
