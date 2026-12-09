@@ -1,9 +1,8 @@
-name: BuildStream build with the artifact cache
+name: BuildStream build
 description: >-
-  Start Mercury's ghcr artifact cache proxy, build the given BuildStream
-  targets within a time budget, stop the proxy, and upload the logs. Every
-  artifact is cached as soon as it is built (when cache-push is true), so a
-  run that hits the budget keeps its progress.
+  Start Mercury's GHCR cache proxy, build the given BuildStream targets within
+  a time budget, stop the proxy, and upload logs. When cache-push is true, each
+  artifact is cached as soon as it builds so timed-out runs keep their progress.
 
 inputs:
   targets:
@@ -33,7 +32,7 @@ runs:
   steps:
     # Pulls packs from ghcr only when BuildStream asks for them, and (with
     # cache-push) banks each artifact as soon as it is built.
-    - name: Start artifact cache
+    - name: Start cache proxy
       shell: bash
       env:
         CACHE_PUSH: ${{ inputs.cache-push == 'true' && '1' || '0' }}
@@ -43,14 +42,14 @@ runs:
         CACHE_PROXY_STORE: ${{ runner.temp }}/cache-proxy
       run: just cache-proxy start
 
-    - name: Generate BuildStream CI config
+    - name: Generate BST config
       uses: ./.github/actions/generate-bst-ci-config
       with:
         cache-push: ${{ inputs.cache-push }}
 
     # A timeout is reported through the timed-out output rather than as a
     # failure, so the caller decides whether it is a checkpoint or an error.
-    - name: Build with BuildStream
+    - name: Run BuildStream
       id: bst
       shell: bash
       env:
@@ -72,7 +71,7 @@ runs:
         fi
         exit "$status"
 
-    - name: Stop artifact cache
+    - name: Stop cache proxy
       if: always()
       shell: bash
       env:

@@ -1,7 +1,6 @@
 # CI reference
 
-This is a map, not a runbook. Workflow YAML is authoritative when it disagrees
-with this page.
+Overview of Mercury's CI. Workflow YAML is the source of truth.
 
 ## Pipeline
 
@@ -55,9 +54,9 @@ unavailable.
 
 One image, one stream. Every successful `main` build publishes:
 
-- `:<commit-sha>` — immutable, always
-- `:latest` — rolling stream tag
-- `:VERSION.DATE` (`YYYY.MM.DD`) — dated tag for pinning/rollback
+- `:<commit-sha>`: immutable, always
+- `:latest`: rolling stream tag
+- `:VERSION.DATE` (`YYYY.MM.DD`): dated tag for pinning/rollback
 
 There is no `testing`/`next`/`stable` promotion, no stable release workflow,
 and no rollback workflow: roll back by rebasing to a dated tag or reverting
@@ -112,11 +111,12 @@ The proxy is the first artifact remote in `buildstream-ci.conf`, ahead of
 the public caches: a miss there is a localhost round trip, while a miss on
 a public cache costs minutes of retries.
 
-To check a package's exact artifact key against the public caches locally, run
-`just bst artifact show --deps none <element>`. BuildStream reports
-`available` for an upstream cache hit. The query reads cache metadata.
-Use the default upstream remotes for local checks, since the Mercury CI
-proxy fetches an artifact pack when its index is queried. [BuildStream artifact show](https://docs.buildstream.build/master/using_commands.html#bst-artifact-show)
+To check a package's artifact key against the public caches locally, run
+`just bst artifact show --deps none <element>` (see
+[BuildStream artifact show](https://docs.buildstream.build/master/using_commands.html#bst-artifact-show)).
+`available` means an upstream cache hit. Use the default upstream remotes for
+local checks, because the Mercury CI proxy fetches an artifact pack when its index is
+queried.
 
 `just test-cache-proxy` runs the proxy against an in-process fake registry
 inside the bst2 container; `validate.yml` runs it on every PR.

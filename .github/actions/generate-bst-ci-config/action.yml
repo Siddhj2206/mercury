@@ -1,21 +1,20 @@
-name: Generate BuildStream CI config
+name: Generate BST config
 description: >-
-  Write the BuildStream user config for CI: local builds, Mercury's ghcr
-  artifact cache (through the `just cache-proxy` server on localhost) first,
+  Write BuildStream CI config: Mercury's localhost GHCR cache proxy first,
   then the public gnome-build-meta and freedesktop-sdk caches.
 
 inputs:
   cache-push:
     description: >-
-      Push artifacts built here to Mercury's ghcr cache. Main-branch build
-      jobs only; signing jobs and pull requests stay read-only.
+      Push built artifacts to Mercury's GHCR cache (enabled for unsigned slice
+      builds; disabled for signing passes).
     required: false
     default: 'false'
 
 runs:
   using: composite
   steps:
-    - name: Generate BuildStream CI config
+    - name: Generate BST config
       shell: bash
       env:
         CACHE_PUSH: ${{ inputs.cache-push }}

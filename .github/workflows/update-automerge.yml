@@ -46,7 +46,7 @@ jobs:
           permission-checks: read
           permission-actions: read
 
-      - name: Merge when every gate passed on the head commit
+      - name: Merge verified PR
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           REPO: ${{ github.repository }}

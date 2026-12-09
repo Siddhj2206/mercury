@@ -9,32 +9,28 @@
 | `qemu` | VM boot | `brew install qemu` / package manager |
 | `virtiofsd` | `just boot-fast` only | Host package manager |
 | `bcvk` | Ephemeral VM from container (`boot-fast`, `boot-test`) | [Release binary](https://github.com/bootc-dev/bcvk/releases) or package manager |
-| ~100 GB disk, ~16 GB RAM | BST cache + parallel builds | — |
+| ~100 GB disk, ~16 GB RAM | BST cache + parallel builds | - |
 
 ### CPU baseline
 
-The x86_64 image targets the **baseline x86-64** ISA. `project.conf` owns the
-default (`x86_64_v3: false`) for both direct BuildStream use and `just`; CI
-build, export, and validation use that same default.
+The `x86_64` image targets **baseline x86-64**. `project.conf` sets
+`x86_64_v3: false` for both local and CI builds.
 
-Baseline is a cache constraint, not a preference: gnome-build-meta CI and
-freedesktop-sdk publish only baseline x86_64 artifacts to
-`gbm.gnome.org` and `cache.freedesktop-sdk.io`. The `x86_64_v3` option is
-forwarded to both junctions, so enabling it changes every cache key and
-rebuilds both stacks from bootstrap (LLVM alone takes hours), which cannot fit
-in a hosted CI job without a private remote-execution cache.
+This is a cache constraint: `gnome-build-meta` and `freedesktop-sdk` only
+publish baseline `x86_64` artifacts to `gbm.gnome.org` and
+`cache.freedesktop-sdk.io`. Because `x86_64_v3` is forwarded to both junctions,
+enabling it invalidates every cache key and forces a full bootstrap rebuild
+(LLVM alone takes hours), which won't fit in hosted CI without a private remote
+cache.
 
-The upstream caches also keep only recent artifacts. They hold what the
-current `gnome-51` branch builds, not what an older commit built, so a
-gnome-build-meta pin that falls a few weeks behind misses on nearly every
-GNOME element even though Mercury's cache keys equal upstream's for that
-commit. Keep `gnome-build-meta.bst` on the branch tip
-(`just update-sources --group junctions`). When a junction patch stops
-applying, the scheduled tracker fails and the pin goes stale; fix or drop the
-patch rather than leaving the pin behind.
+Upstream caches also expire old artifacts and only serve the current
+`gnome-51` branch tip. If `gnome-build-meta.bst` falls a few weeks behind,
+nearly every GNOME element misses cache. Keep it on the branch tip with
+`just update-sources --group junctions`. If a junction patch stops applying,
+fix or drop the patch rather than holding the pin back.
 
-For a local v3 build, use `BST_FLAGS="-o x86_64_v3 true" just build` and keep
-that option for subsequent export/checkout commands.
+For a local v3 build, pass `BST_FLAGS="-o x86_64_v3 true"` to `just build` and
+subsequent export/checkout commands.
 
 See [BuildStream project options](https://docs.buildstream.build/master/format_project.html#options).
 
@@ -42,8 +38,8 @@ See [BuildStream project options](https://docs.buildstream.build/master/format_p
 
 | Path | Purpose |
 |---|---|
-| `elements/freedesktop-sdk.bst` | fdsdk junction — pinned to a release tag |
-| `elements/gnome-build-meta.bst` | GBM junction — tracks a `gnome-*` branch |
+| `elements/freedesktop-sdk.bst` | fdsdk junction, pinned to a release tag |
+| `elements/gnome-build-meta.bst` | GBM junction, tracks a `gnome-*` branch |
 | `elements/deps.bst` | Top-level package stack, sectioned by directory |
 | `elements/overrides/` | Replacements wired into the junctions' `overrides:` |
 | `elements/kernel/`, `boot/` | Kernel, modules, Secure Boot chain, boot config |
@@ -52,28 +48,28 @@ See [BuildStream project options](https://docs.buildstream.build/master/format_p
 | `elements/apps/`, `input/`, `fonts/` | User-facing tools, input methods, fonts |
 | `elements/desktop/` | niri + Triton session stack |
 | `elements/build-tools/` | Build-only helper stacks (`sandbox-tools`) |
-| `elements/oci/` | OCI image assembly — layers + final image |
+| `elements/oci/` | OCI image assembly (layers + final image) |
 | `patches/linux/` | Kernel patches (via fdsdk linux element) |
 | `files/` | Static files installed by elements |
-| `.agents/skills/` | Agent skills — discovered and loaded on demand |
-| `Justfile` | All local dev commands — run `just --list` first |
+| `.agents/skills/` | Agent skills, discovered and loaded on demand |
+| `Justfile` | All local dev commands (run `just --list` first) |
 
 ## Dev loop
 
 ```bash
-just validate                  # graph check — always run first (~5 min, no build)
+just validate                  # graph check, always run first (~5 min, no build)
 
-just build                     # build+export the image — warm: minutes; cold: hours
+just build                     # build+export the image (warm: minutes; cold: hours)
 
-just lint                      # bootc container lint — must pass before PR
+just lint                      # bootc container lint (must pass before PR)
 
-just boot-test                 # automated smoke test — exits 0 on success
+just boot-test                 # automated smoke test (exits 0 on success)
 just boot-fast                 # interactive ephemeral VM via virtiofs (requires virtiofsd)
 
 just show-me-the-future        # full loop: build → export → disk image → QEMU VM
 ```
 
-First run is slow (cold BST cache). Subsequent runs are fast — BST caches by content hash.
+First run is slow (cold BST cache). Subsequent runs are fast because BST caches by content hash.
 
 ## Useful BST commands
 
@@ -147,4 +143,4 @@ and `files/linux/fdsdk-config.sh` with the vendored copies.
 | `rpm-ostree`, `pip install`, `apt-get` in elements | BST-only build; all deps from junctions |
 | `$(date)`, `$(hostname)`, `$(curl ...)` in `install-commands` | Breaks reproducibility and BST caching |
 | Patch junction files directly | Use `patch_queue` source in the junction `.bst` |
-| Open a PR without running `just validate` | Wastes everyone's time |
+| Open a PR without running `just validate` | Catches broken element graphs before CI |
