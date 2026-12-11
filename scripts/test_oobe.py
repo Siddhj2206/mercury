@@ -74,16 +74,48 @@ class TestOobeState(unittest.TestCase):
         self.run_dir.mkdir(parents=True)
         (self.run_dir / "oobe-active").write_text("", encoding="utf-8")
         self.cmdline.write_text("mercury.live=1 quiet\n", encoding="utf-8")
+        greetd_conf = self.root / "etc" / "greetd" / "config.toml"
+        greetd_conf.parent.mkdir(parents=True)
+        greetd_conf.write_text(
+            '[terminal]\nvt = 1\n\n[default_session]\nuser = "greeter"\n'
+            'command = "/usr/libexec/mercury/greetd-session"\n',
+            encoding="utf-8",
+        )
+        live_home = self.root / "home" / "live"
         mode = oobe_state.determine_mode(
             cmdline_path=self.cmdline,
             state_dir=self.state_dir,
             run_dir=self.run_dir,
             homed_dir=self.homed_dir,
             passwd_path=self.passwd,
+            greetd_config=greetd_conf,
+            live_home=live_home,
+            create_live_user=False,
         )
         self.assertEqual(mode, "live")
-        self.assertTrue((self.run_dir / "live-mode").is_file())
+        live_marker = self.run_dir / "live-mode"
+        self.assertTrue(live_marker.is_file())
+        self.assertEqual(live_marker.stat().st_mode & 0o777, 0o755)
         self.assertFalse((self.run_dir / "oobe-active").exists())
+
+        # Autologin configured idempotently via [initial_session]
+        conf_text = greetd_conf.read_text(encoding="utf-8")
+        self.assertIn("[initial_session]", conf_text)
+        self.assertIn('user = "live"', conf_text)
+        self.assertIn('command = "/usr/bin/niri-session"', conf_text)
+        oobe_state.setup_live_session(
+            passwd_path=self.passwd,
+            greetd_config=greetd_conf,
+            live_home=live_home,
+            create_user=False,
+        )
+        self.assertEqual(greetd_conf.read_text(encoding="utf-8").count("[initial_session]"), 1)
+
+        # Idle auto-lock disabled in live session
+        triton_conf = json.loads(
+            (live_home / ".config" / "triton" / "config.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(triton_conf, {"lock": {"auto_lock": False}})
 
     def test_oobe_disabled_by_karg(self) -> None:
         self.cmdline.write_text("quiet mercury.oobe=0\n", encoding="utf-8")
@@ -314,17 +346,6 @@ class TestGreetdIpcAndRouting(unittest.TestCase):
             env["MERCURY_GREETD_SHARE"] = str(root / "empty-share")
             env["PATH"] = "/usr/bin:/bin"
 
-            (run_dir / "live-mode").write_text("", encoding="utf-8")
-            proc = subprocess.run(
-                ["bash", str(dispatcher)],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            self.assertEqual(proc.stdout.strip(), "RAN:mercury-install-tui")
-
-            (run_dir / "live-mode").unlink()
             (run_dir / "oobe-active").write_text("", encoding="utf-8")
             proc = subprocess.run(
                 ["bash", str(dispatcher)],
@@ -347,14 +368,12 @@ class TestGreetdSessionTriton(unittest.TestCase):
         (run_dir / marker).write_text("", encoding="utf-8")
 
         for name in (
-            "triton-live-niri.kdl",
             "triton-oobe-niri.kdl",
-            "live-niri.kdl",
             "oobe-niri.kdl",
         ):
             (share / name).write_text("// test config\n", encoding="utf-8")
 
-        for name in ("mercury-install-tui", "mercury-oobe-tui"):
+        for name in ("mercury-oobe-tui",):
             tui = fake_bin / name
             tui.write_text(f"#!/bin/sh\necho RAN:{name}\n", encoding="utf-8")
             tui.chmod(0o755)
@@ -407,53 +426,38 @@ esac
         )
 
     def test_triton_graphical_sessions_are_used_when_available(self) -> None:
-        scenarios = (
-            ("live-mode", "installer", "triton-live-niri.kdl"),
-            ("oobe-active", "oobe", "triton-oobe-niri.kdl"),
-        )
-        for marker, subcmd, kdl in scenarios:
-            with self.subTest(subcmd=subcmd), tempfile.TemporaryDirectory() as td:
-                root = Path(td)
-                env = self._fixture(root, marker)
-                proc = self._run_session(env)
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertEqual(proc.stdout, "")
-                self.assertEqual(
-                    (root / "triton.log").read_text(encoding="utf-8").strip(),
-                    f"{subcmd} --help",
-                )
-                self.assertIn(kdl, (root / "niri.log").read_text(encoding="utf-8"))
-                self.assertFalse((root / "xdg-runtime" / f"triton-{subcmd}-failed").exists())
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = self._fixture(root, "oobe-active")
+            proc = self._run_session(env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            self.assertEqual(
+                (root / "triton.log").read_text(encoding="utf-8").strip(),
+                "oobe --help",
+            )
+            self.assertIn("triton-oobe-niri.kdl", (root / "niri.log").read_text(encoding="utf-8"))
+            self.assertFalse((root / "xdg-runtime" / "triton-oobe-failed").exists())
 
     def test_triton_failure_falls_back_to_tui(self) -> None:
-        scenarios = (
-            ("live-mode", "installer", "mercury-install-tui"),
-            ("oobe-active", "oobe", "mercury-oobe-tui"),
-        )
-        for marker, subcmd, fallback in scenarios:
-            with self.subTest(subcmd=subcmd), tempfile.TemporaryDirectory() as td:
-                root = Path(td)
-                env = self._fixture(root, marker)
-                env["NIRI_TRITON_FAILS"] = "1"
-                proc = self._run_session(env)
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertEqual(proc.stdout.strip(), f"RAN:{fallback}")
-                self.assertTrue((root / "xdg-runtime" / f"triton-{subcmd}-failed").exists())
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = self._fixture(root, "oobe-active")
+            env["NIRI_TRITON_FAILS"] = "1"
+            proc = self._run_session(env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout.strip(), "RAN:mercury-oobe-tui")
+            self.assertTrue((root / "xdg-runtime" / "triton-oobe-failed").exists())
 
     def test_tui_preference_skips_triton(self) -> None:
-        scenarios = (
-            ("live-mode", "MERCURY_INSTALLER_UI", "mercury-install-tui"),
-            ("oobe-active", "MERCURY_OOBE_UI", "mercury-oobe-tui"),
-        )
-        for marker, preference, fallback in scenarios:
-            with self.subTest(preference=preference), tempfile.TemporaryDirectory() as td:
-                root = Path(td)
-                env = self._fixture(root, marker)
-                env[preference] = "tui"
-                proc = self._run_session(env)
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertEqual(proc.stdout.strip(), f"RAN:{fallback}")
-                self.assertFalse((root / "triton.log").exists())
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = self._fixture(root, "oobe-active")
+            env["MERCURY_OOBE_UI"] = "tui"
+            proc = self._run_session(env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout.strip(), "RAN:mercury-oobe-tui")
+            self.assertFalse((root / "triton.log").exists())
 
 
 class TestFlatpakNotify(unittest.TestCase):
@@ -567,21 +571,40 @@ class TestStaticConfigInvariants(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("unknown enroll option: --definitely-unknown", proc.stderr)
 
-    def test_triton_niri_configs_spawn_installer_and_oobe(self) -> None:
+    def test_triton_oobe_niri_config_spawns_oobe(self) -> None:
         greetd_dir = REPO_ROOT / "files/system/shared/usr/share/mercury/greetd"
-        for name, subcmd, journal_tag in (
-            ("triton-live-niri.kdl", "installer", "mercury-installer"),
-            ("triton-oobe-niri.kdl", "oobe", "mercury-oobe"),
-        ):
-            text = (greetd_dir / name).read_text(encoding="utf-8")
-            self.assertIn("spawn-sh-at-startup", text)
-            self.assertIn(f"/usr/bin/triton {subcmd}", text)
-            self.assertIn(r'touch \"$TRITON_SETUP_FAILED\"', text)
-            self.assertIn(f"systemd-cat -t {journal_tag}", text)
-            self.assertIn("skip-at-startup", text)
-            self.assertIn("hot-corners", text)
-            self.assertIn('background-color "#000000"', text)
-            self.assertIn("binds", text)
+        self.assertFalse((greetd_dir / "triton-live-niri.kdl").exists())
+        self.assertFalse((greetd_dir / "live-niri.kdl").exists())
+
+        text = (greetd_dir / "triton-oobe-niri.kdl").read_text(encoding="utf-8")
+        self.assertIn("spawn-sh-at-startup", text)
+        self.assertIn("/usr/bin/triton oobe", text)
+        self.assertIn(r'touch \"$TRITON_SETUP_FAILED\"', text)
+        self.assertIn("systemd-cat -t mercury-oobe", text)
+        self.assertIn("skip-at-startup", text)
+        self.assertIn("hot-corners", text)
+        self.assertIn('background-color "#000000"', text)
+        self.assertIn("binds", text)
+
+    def test_live_installer_autostart_and_desktop_entry(self) -> None:
+        desktop_root = REPO_ROOT / "files/system/desktop"
+        unit = (
+            desktop_root / "usr/lib/systemd/user/mercury-live-installer.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ConditionKernelCommandLine=mercury.live=1", unit)
+        self.assertIn("ExecStart=/usr/bin/triton installer", unit)
+        self.assertIn("WantedBy=niri.service", unit)
+
+        overlay = (REPO_ROOT / "elements/system/overlay-desktop.bst").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("niri.service.wants/mercury-live-installer.service", overlay)
+
+        desktop = (
+            desktop_root / "usr/share/applications/org.triton.Installer.desktop"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Exec=/usr/bin/triton installer", desktop)
+        self.assertIn("TryExec=/run/mercury/live-mode", desktop)
 
     def test_flatpak_notify_user_units_match_update_notify_enablement(self) -> None:
         user_dir = REPO_ROOT / "files/system/shared/usr/lib/systemd/user"
@@ -648,18 +671,17 @@ class TestStaticConfigInvariants(unittest.TestCase):
             self.assertIn(required_action, oobe_rules)
 
         live_rules = (POLKIT_RULES / "40-mercury-live.rules").read_text(encoding="utf-8")
-        self.assertIn('subject.user !== "greeter"', live_rules)
+        self.assertIn('subject.user !== "live"', live_rules)
         self.assertIn("/run/mercury/live-mode", live_rules)
         self.assertIn("io.mercury.install", live_rules)
 
     def test_greetd_niri_configs_avoid_portal_hang(self) -> None:
         greetd_dir = REPO_ROOT / "files/system/shared/usr/share/mercury/greetd"
-        for name in ("live-niri.kdl", "oobe-niri.kdl"):
-            text = (greetd_dir / name).read_text(encoding="utf-8")
-            self.assertIn("DBUS_SESSION_BUS_ADDRESS=disabled:", text)
-            self.assertIn("ADW_DISABLE_PORTAL=1", text)
-            self.assertIn("GTK_USE_PORTAL=0", text)
-            self.assertIn("--gtk-single-instance=false", text)
+        text = (greetd_dir / "oobe-niri.kdl").read_text(encoding="utf-8")
+        self.assertIn("DBUS_SESSION_BUS_ADDRESS=disabled:", text)
+        self.assertIn("ADW_DISABLE_PORTAL=1", text)
+        self.assertIn("GTK_USE_PORTAL=0", text)
+        self.assertIn("--gtk-single-instance=false", text)
 
     def test_ensure_homes_workaround_removed(self) -> None:
         self.assertFalse(

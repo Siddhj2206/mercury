@@ -1,0 +1,13 @@
+[Unit]
+Description=Mercury Live Installer
+PartOf=graphical-session.target
+After=graphical-session.target triton.service
+ConditionKernelCommandLine=mercury.live=1
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/triton installer
+Slice=app.slice
+
+[Install]
+WantedBy=niri.service

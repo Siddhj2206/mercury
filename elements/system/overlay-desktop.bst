@@ -10,10 +10,11 @@
 #   /etc/skel/.local/state/triton  default wallpaper choice for new users
 #   /etc/gtk-3.0                   GTK 3 settings
 #   /usr/lib/environment.d         Wayland and input method environment
+#   /usr/lib/systemd/user          mercury-live-installer.service (ConditionKernelCommandLine=mercury.live=1)
 #   /usr/bin/xdg-open              GIO launcher for links and files
 #   /usr/lib/tmpfiles.d            seeds Flatpak overrides and greeter wallpaper
 #   /usr/share/user-tmpfiles.d     seeds default wallpaper once for existing users
-#   /usr/share/applications        default mimeapps.list
+#   /usr/share/applications        default mimeapps.list + live-only org.triton.Installer.desktop
 #   /usr/share/backgrounds/mercury bundled space wallpapers
 #   /usr/share/glib-2.0/schemas    theme gschema override
 #   /usr/share/licenses/mercury-wallpapers  wallpaper provenance and licenses
@@ -48,4 +49,9 @@ config:
       "%{install-root}/etc/skel/.local/state/triton/wallpaper"
     printf '# Seed the Triton login screen fallback wallpaper once; `L` leaves existing files alone.\nL /var/lib/triton-greeter/wallpaper - - - - %s\n' "${wallpaper}" | \
       install -Dm644 /dev/stdin "%{install-root}%{indep-libdir}/tmpfiles.d/mercury-wallpaper.conf"
+  - |
+    userdir="%{install-root}%{indep-libdir}/systemd/user"
+    install -d "${userdir}/niri.service.wants"
+    ln -sf ../mercury-live-installer.service \
+           "${userdir}/niri.service.wants/mercury-live-installer.service"
   - "%{install-extra}"
