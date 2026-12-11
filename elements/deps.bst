@@ -21,6 +21,7 @@ depends:
   - system/xdg-terminal-exec.bst
   - system/network.bst
   - system/networkmanager-polkit.bst
+  - system/tailscale.bst
   - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/fish.bst
   - freedesktop-sdk.bst:components/which.bst
   # sshd's privilege-separation user, /var/empty and sshd.service (preset
