@@ -1,9 +1,9 @@
-// Scoped permissions for the `greeter` user strictly while booted from the
-// Mercury live installer ISO (/run/mercury/live-mode is root-owned and created
-// only when mercury.live=1 is on the kernel command line). Fails closed on
-// every installed system.
+// Scoped permissions for the ephemeral `live` desktop user strictly while
+// booted from the Mercury live ISO (/run/mercury/live-mode is root-owned and
+// created only when mercury.live=1 is on the kernel command line). Fails closed
+// on every installed system.
 polkit.addRule(function(action, subject) {
-    if (subject.user !== "greeter" || !subject.local) {
+    if (subject.user !== "live" || !subject.local) {
         return;
     }
 

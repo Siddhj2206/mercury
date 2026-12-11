@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Install Mercury
+GenericName=OS Installer
+Comment=Install Mercury to this device
+Exec=/usr/bin/triton installer
+TryExec=/run/mercury/live-mode
+Icon=distributor-logo
+Categories=System;
+Keywords=install;setup;disk;mercury;
+Terminal=false
