@@ -595,10 +595,7 @@ class TestStaticConfigInvariants(unittest.TestCase):
         self.assertIn("ExecStart=/usr/bin/triton installer", unit)
         self.assertIn("WantedBy=niri.service", unit)
 
-        overlay = (REPO_ROOT / "elements/system/overlay-desktop.bst").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("niri.service.wants/mercury-live-installer.service", overlay)
+        self.assertTrue((desktop_root / "usr/lib/systemd/user/niri.service.wants/mercury-live-installer.service").is_file())
 
         desktop = (
             desktop_root / "usr/share/applications/org.triton.Installer.desktop"
@@ -610,14 +607,12 @@ class TestStaticConfigInvariants(unittest.TestCase):
         user_dir = REPO_ROOT / "files/system/shared/usr/lib/systemd/user"
         path_unit = (user_dir / "mercury-flatpak-notify.path").read_text(encoding="utf-8")
         service = (user_dir / "mercury-flatpak-notify.service").read_text(encoding="utf-8")
-        overlay = (REPO_ROOT / "elements/system/overlay-shared.bst").read_text(encoding="utf-8")
         self.assertIn("PathChanged=/var/lib/mercury/flatpak-preinstall.stamp", path_unit)
         self.assertNotIn("PathExists=", path_unit)
         self.assertIn("WantedBy=default.target", path_unit)
         self.assertIn("Type=oneshot", service)
         self.assertIn("ExecStart=/usr/libexec/mercury/flatpak-notify", service)
-        self.assertIn("default.target.wants/mercury-flatpak-notify.path", overlay)
-        self.assertIn("flatpak-notify", overlay)
+        self.assertTrue((user_dir / "default.target.wants/mercury-flatpak-notify.path").is_file())
 
     def test_homed_conf_uses_subvolume(self) -> None:
         conf = (

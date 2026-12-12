@@ -160,7 +160,7 @@ update-sources *FLAGS:
 [doc('Run the Python test suite')]
 test:
     @for script in scripts/*.sh scripts/vm/*.sh; do bash -n "$script" || exit 1; done
-    python3 -m unittest discover -s tests -p 'test_*.py'
+    python3 -B -m unittest discover -s tests -p 'test_*.py'
 
 [group('check')]
 [doc('Run tests and validate the full BuildStream graph')]

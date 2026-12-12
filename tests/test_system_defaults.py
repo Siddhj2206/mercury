@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class SystemDefaultsTests(unittest.TestCase):
     def test_nix_mount_avoids_local_fs_ordering_cycle(self):
-        text = (ROOT / "files/bindmounts/nix.mount").read_text()
+        text = (ROOT / "files/system/shared/usr/lib/systemd/system/nix.mount").read_text()
         self.assertIn("DefaultDependencies=no", text)
         self.assertIn("After=systemd-tmpfiles-setup.service", text)
         self.assertIn("Before=systemd-user-sessions.service umount.target", text)
@@ -27,12 +27,8 @@ class SystemDefaultsTests(unittest.TestCase):
         self.assertLess(add_idx, preinstall_idx)
 
     def test_oo7_daemon_enabled_in_user_default_target(self):
-        text = (ROOT / "elements/system/overlay-shared.bst").read_text()
-        self.assertIn("default.target.wants/oo7-daemon.service", text)
-
-    def test_flatpak_notify_path_enabled_in_user_default_target(self):
-        text = (ROOT / "elements/system/overlay-shared.bst").read_text()
-        self.assertIn("default.target.wants/mercury-flatpak-notify.path", text)
+        link = ROOT / "files/system/shared/usr/lib/systemd/user/default.target.wants/oo7-daemon.service"
+        self.assertEqual(link.readlink(), Path("../oo7-daemon.service"))
 
     def test_zram_setup_avoids_external_awk(self):
         text = (ROOT / "files/system/shared/usr/libexec/mercury/zram-setup").read_text()
@@ -197,19 +193,12 @@ class SystemDefaultsTests(unittest.TestCase):
 
     def test_kuiper_preinstall_manifest_units_and_overlay(self):
         manifest = tomllib.loads(
-            (ROOT / "files/oci/mercury-kuiper/preinstall.d/mercury.toml").read_text()
+            (ROOT / "files/system/shared/usr/share/kuiper/preinstall.d/mercury.toml").read_text()
         )
         self.assertEqual(manifest.get("packages"), ["starship", "atuin", "zoxide", "eza"])
 
-        kuiper_preinstall_bst = (ROOT / "elements/system/kuiper-preinstall.bst").read_text()
-        self.assertIn("build-tools/sandbox-tools.bst", kuiper_preinstall_bst)
-
-        system_deps = (ROOT / "elements/system/deps.bst").read_text()
-        self.assertIn("- system/kuiper-preinstall.bst", system_deps)
-
-        overlay = (ROOT / "elements/system/overlay-shared.bst").read_text()
-        self.assertIn("timers.target.wants/mercury-kuiper-preinstall.timer", overlay)
-        self.assertIn("kuiper-preinstall", overlay)
+        user = ROOT / "files/system/shared/usr/lib/systemd/user"
+        self.assertTrue((user / "timers.target.wants/mercury-kuiper-preinstall.timer").is_file())
 
         service = (
             ROOT / "files/system/shared/usr/lib/systemd/user/mercury-kuiper-preinstall.service"
@@ -366,7 +355,7 @@ exit 0
         self.assertIn("audio/ogg=org.gnome.Decibels.desktop", mimeapps)
 
         preinstall = (
-            ROOT / "files/oci/mercury-flatpak/preinstall.d/mercury.preinstall"
+            ROOT / "files/system/shared/usr/share/flatpak/preinstall.d/mercury.preinstall"
         ).read_text()
         self.assertIn("[Flatpak Preinstall org.gnome.Decibels]", preinstall)
 
@@ -383,14 +372,11 @@ exit 0
         self.assertIn("OnBootSec=30s", timer)
         self.assertIn("OnUnitInactiveSec=5min", timer)
 
-        overlay = (ROOT / "elements/system/overlay-shared.bst").read_text()
-        self.assertIn("chmod 0755", overlay)
-        self.assertIn("/usr/lib/NetworkManager/dispatcher.d/90-mercury-flatpak-preinstall", overlay)
-
         dispatcher = (
             ROOT
             / "files/system/shared/usr/lib/NetworkManager/dispatcher.d/90-mercury-flatpak-preinstall"
         )
+        self.assertTrue(os.access(dispatcher, os.X_OK))
         subprocess.run(["bash", "-n", str(dispatcher)], check=True)
 
         with tempfile.TemporaryDirectory() as td:

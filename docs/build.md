@@ -51,6 +51,7 @@ See [BuildStream project options](https://docs.buildstream.build/master/format_p
 | `elements/oci/` | OCI image assembly (layers + final image) |
 | `patches/linux/` | Kernel patches (via fdsdk linux element) |
 | `files/` | Static files installed by elements |
+| `files/system/shared/`, `files/system/desktop/` | Mirror image paths here. Git tracks executable bits and service symlinks. |
 | `.agents/skills/` | Agent skills, discovered and loaded on demand |
 | `Justfile` | Local commands and build settings (`just --list`) |
 | `scripts/` | Image export, chunking, source updates and cache tools |
