@@ -12,7 +12,6 @@ import http.server
 import json
 import os
 import re
-import sys
 import tempfile
 import threading
 import typing
@@ -20,8 +19,6 @@ import unittest
 import uuid
 
 import grpc
-
-sys.path.insert(0, os.path.dirname(__file__))
 
 import bst_ghcr_cache as cache
 from buildstream._protos.build.bazel.remote.asset.v1 import (

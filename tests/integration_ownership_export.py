@@ -6,9 +6,7 @@ No host sudo configuration is changed. Requires cached bst2 and Fedora images.
 """
 from __future__ import annotations
 
-import hashlib
 import io
-import json
 import os
 import shutil
 import subprocess
@@ -18,24 +16,22 @@ import unittest
 from pathlib import Path
 
 from scripts import ownership_metadata as metadata
+from scripts.oci_append_layer import append_layer
 
 REPO = Path(__file__).resolve().parents[1]
 # The Justfile exports the pinned image as bst2_image; BST2_IMAGE overrides it.
-RUNNER = os.environ.get("BST2_IMAGE") or os.environ.get("bst2_image", "")
+RUNNER = os.environ["bst2_image"]
 
 
-@unittest.skipUnless(os.environ.get("MERCURY_OWNERSHIP_EXPORT_TEST") == "1", "explicit sudo/Podman fixture")
 class ExportPrivilegeTests(unittest.TestCase):
     def test_nonroot_export_hashes_private_files_and_returns_owned_outputs(self):
         with tempfile.TemporaryDirectory(prefix="mercury-export-fixture-") as directory:
             tmp = Path(directory)
             layout = tmp / "layout"
-            subprocess.run(["podman", "save", "--uncompressed", "--format", "oci-dir", "-o", str(layout),
-                            "quay.io/fedora/fedora:42"], check=True)
-            manifest, _ = metadata._manifest_from_layout(layout)
-            blobdir = layout / "blobs/sha256"
-            stream = io.BytesIO()
-            with tarfile.open(fileobj=stream, mode="w") as archive:
+            subprocess.run(["podman", "save", "--uncompressed", "--format", "oci-dir", "-o", str(tmp / "base"),
+                            os.environ.get("EXPORT_FIXTURE_IMAGE", "quay.io/fedora/fedora:42")], check=True)
+            layer = tmp / "fixture.tar"
+            with tarfile.open(layer, "w") as archive:
                 for name, data, mode in [("usr", None, 0o755), ("usr/lib", None, 0o755),
                                          ("root", None, 0o700),
                                          ("root/ownership-private", b"must be hashed with privilege\n", 0o600),
@@ -45,23 +41,7 @@ class ExportPrivilegeTests(unittest.TestCase):
                     entry.type = tarfile.DIRTYPE if data is None else tarfile.REGTYPE
                     entry.size = len(data) if data is not None else 0
                     archive.addfile(entry, io.BytesIO(data) if data is not None else None)
-            raw = stream.getvalue()
-            digest = hashlib.sha256(raw).hexdigest()
-            (blobdir / digest).write_bytes(raw)
-            manifest["layers"].append({"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:" + digest, "size": len(raw)})
-            # Update diff_ids together with the layer descriptor to form a valid image.
-            config = json.loads((blobdir / manifest["config"]["digest"].split(":")[1]).read_text())
-            config["rootfs"]["diff_ids"].append("sha256:" + digest)
-            config.setdefault("history", []).append({"created_by": "ownership privilege fixture"})
-            config_raw = json.dumps(config).encode()
-            config_digest = hashlib.sha256(config_raw).hexdigest()
-            (blobdir / config_digest).write_bytes(config_raw)
-            manifest["config"].update(digest="sha256:" + config_digest, size=len(config_raw))
-            manifest_raw = json.dumps(manifest).encode()
-            manifest_digest = hashlib.sha256(manifest_raw).hexdigest()
-            (blobdir / manifest_digest).write_bytes(manifest_raw)
-            (layout / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [{
-                "mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:" + manifest_digest, "size": len(manifest_raw)}]}))
+            append_layer(tmp / "base", layer, layout, "ownership privilege fixture")
             tree, manifest_digest = metadata.oci_snapshot(layout)
             owners = {name: {"component": "fixture.bst", "producer": "fixture:fixture.bst", "interval": "monthly"}
                       for name, record in tree.items() if record["type"] in ("file", "symlink")}
@@ -79,6 +59,7 @@ cp -a /work/layout /work/.build-out
             (tmp / "bst-checkout").chmod(0o755)
             (tmp / "scripts").mkdir()
             shutil.copy2(REPO / "scripts/ownership_metadata.py", tmp / "scripts")
+            shutil.copy2(REPO / "scripts/export.sh", tmp / "scripts")
             (tmp / "work").mkdir()
             (tmp / "runtime").mkdir()
             (tmp / "run.sh").write_text('''#!/usr/bin/env bash
@@ -100,20 +81,6 @@ sudo -u runner env HOME=/home/runner bash <<'RUNNER'
 set -euo pipefail
 cd /work
 export BST_RUNNER=/work/bst-checkout
-cp Justfile Justfile.fixed
-python3 - <<'PY'
-from pathlib import Path
-path = Path("Justfile")
-text = path.read_text()
-needle = "$SUDO_CMD python3 scripts/ownership_metadata.py rebind-exported"
-assert text.count(needle) == 1
-path.write_text(text.replace(needle, needle.removeprefix("$SUDO_CMD ")))
-PY
-if BUILD_IMAGE_NAME=ownership-fixture just export default > old-export.log 2>&1; then
-    echo "old unprivileged validator unexpectedly succeeded" >&2; exit 1
-fi
-grep -q 'Permission denied' old-export.log
-mv Justfile.fixed Justfile
 BUILD_IMAGE_NAME=ownership-fixture just export default
 ID=$(sudo podman inspect --format "{{.Id}}" ownership-fixture)
 MOUNT=$(sudo podman image mount "$ID")
@@ -130,7 +97,7 @@ for name in ["ownership-final.json", "fakecap-manifest.tsv", "image-id"]:
 state=json.loads((folder/"ownership-final.json").read_text())
 assert state["snapshot"]["root/ownership-private"]["mode"] == 0o600
 assert state["image_id"] == sys.argv[1]
-print("PASS: old validator failed; real sudo export returned user-owned metadata")
+print("PASS: real sudo export returned user-owned metadata")
 PY
 sudo podman image umount "$ID"
 trap - EXIT

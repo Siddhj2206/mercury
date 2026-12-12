@@ -7,7 +7,7 @@
 | `podman` (rootful + rootless) | BST container + export/boot | Host package manager |
 | `just` | All build/test commands | `brew install just` or package manager |
 | `qemu` | VM boot | `brew install qemu` / package manager |
-| `virtiofsd` | `just boot-fast` only | Host package manager |
+| `virtiofsd` | `just boot-fast` and `just boot-test` | Host package manager |
 | `bcvk` | Ephemeral VM from container (`boot-fast`, `boot-test`) | [Release binary](https://github.com/bootc-dev/bcvk/releases) or package manager |
 | ~100 GB disk, ~16 GB RAM | BST cache + parallel builds | - |
 
@@ -52,7 +52,10 @@ See [BuildStream project options](https://docs.buildstream.build/master/format_p
 | `patches/linux/` | Kernel patches (via fdsdk linux element) |
 | `files/` | Static files installed by elements |
 | `.agents/skills/` | Agent skills, discovered and loaded on demand |
-| `Justfile` | All local dev commands (run `just --list` first) |
+| `Justfile` | Local commands and build settings (`just --list`) |
+| `scripts/` | Image export, chunking, source updates and cache tools |
+| `scripts/vm/` | VM tests and firmware selection. Add shared guest checks to `verify.sh`. |
+| `tests/` | `just test` discovers `test_*.py`. Container fixtures use `integration_*.py`. |
 
 ## Dev loop
 
@@ -61,12 +64,12 @@ just validate                  # graph check, always run first (~5 min, no build
 
 just build                     # build+export the image (warm: minutes; cold: hours)
 
-just lint                      # bootc container lint (must pass before PR)
+just lint                      # bootc, composefs, swap and oomd checks
 
 just boot-test                 # automated smoke test (exits 0 on success)
 just boot-fast                 # interactive ephemeral VM via virtiofs (requires virtiofsd)
 
-just show-me-the-future        # full loop: build → export → disk image → QEMU VM
+just build generate-bootable-image boot-vm  # build, export, install and boot
 ```
 
 First run is slow (cold BST cache). Subsequent runs are fast because BST caches by content hash.
@@ -79,6 +82,10 @@ just bst build apps/some-element.bst              # build one element
 just bst shell --build apps/some-element.bst      # sandbox shell
 just bst show --deps all oci/mercury.bst             # full dependency graph
 ```
+
+For a Rust element, `python3 scripts/generate_cargo_sources.py path/to/Cargo.lock`
+prints the `cargo2` entry to place in its `sources` list. It includes pinned Git
+dependencies and crates.io checksums. Keep package-specific build flags in the element.
 
 ## Updating source pins
 

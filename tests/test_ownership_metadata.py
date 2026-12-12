@@ -2,8 +2,6 @@
 """Offline safety tests for ownership sidecar metadata."""
 from __future__ import annotations
 
-import hashlib
-import importlib.util
 import json
 import os
 import subprocess
@@ -14,35 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from scripts import ownership_metadata as metadata
+from tests.oci_fixtures import finalize_fixture, unlabeled_snapshot, write_layout
+
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("ownership_metadata", ROOT / "scripts/ownership_metadata.py")
-assert SPEC and SPEC.loader
-metadata = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(metadata)
-
-
-def finalize_fixture(root, basis_path, arch, output):
-    """Construct an exact snapshot for unit tests without a production CLI mode."""
-    owners, _, layer_artifact, basis_digest = metadata._load_basis(basis_path)
-    payload = metadata._final_payload(metadata.snapshot(root), owners, layer_artifact,
-                                      basis_digest, arch, "sha256:" + "0" * 64)
-    metadata._write_json(output, payload)
-
-
-def unlabeled_snapshot(root):
-    """snapshot() without host-assigned SELinux labels.
-
-    Tar extraction does not restore security.selinux and SELinux hosts label
-    fresh files on creation, so a tar-recorded snapshot can never carry it.
-    Strip it on the filesystem side so fixtures work on SELinux hosts.
-    """
-    tree = _snapshot(root)
-    for record in tree.values():
-        record.get("xattrs", {}).pop("security.selinux", None)
-    return tree
-
-
-_snapshot = metadata.snapshot
 
 
 class OwnershipMetadataTests(unittest.TestCase):
@@ -104,36 +77,17 @@ class OwnershipMetadataTests(unittest.TestCase):
             root = self.make_root(tmp)
             basis = self.basis(root, tmp / "basis.json")
             layout = tmp / "layout"
-            blobs = layout / "blobs/sha256"
-            blobs.mkdir(parents=True)
             layer = tmp / "layer.tar"
             with tarfile.open(layer, "w", format=tarfile.GNU_FORMAT) as archive:
                 for child in sorted(root.iterdir()):
                     archive.add(child, arcname=child.name, recursive=True)
-            layer_digest = hashlib.sha256(layer.read_bytes()).hexdigest()
-            (blobs / layer_digest).write_bytes(layer.read_bytes())
-            config = b"{}"
-            config_digest = hashlib.sha256(config).hexdigest()
-            (blobs / config_digest).write_bytes(config)
-            manifest_data = {
-                "schemaVersion": 2,
-                "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:" + config_digest, "size": len(config)},
-                "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:" + layer_digest, "size": layer.stat().st_size}],
-            }
-            manifest_bytes = json.dumps(manifest_data, separators=(",", ":")).encode()
-            manifest_digest = hashlib.sha256(manifest_bytes).hexdigest()
-            (blobs / manifest_digest).write_bytes(manifest_bytes)
-            (layout / "index.json").write_text(json.dumps({
-                "schemaVersion": 2,
-                "manifests": [{"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:" + manifest_digest, "size": len(manifest_bytes)}],
-            }))
-            (layout / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
+            manifest_digest = write_layout(layout, [layer.read_bytes()])
 
             source_sidecar = tmp / "source.json"
             metadata.finalize_oci(layout, root, basis, "amd64", source_sidecar)
             source = json.loads(source_sidecar.read_text())
             self.assertEqual(source["binding"], "oci-layout")
-            self.assertEqual(source["oci_manifest_digest"], "sha256:" + manifest_digest)
+            self.assertEqual(source["oci_manifest_digest"], manifest_digest)
 
             exported = tmp / "exported"
             exported.mkdir()
@@ -147,29 +101,32 @@ class OwnershipMetadataTests(unittest.TestCase):
             os.utime(release, ns=(release_mtime, release_mtime))
             rebound = tmp / "rebound.json"
             manifest_tsv = tmp / "manifest.tsv"
-            # The source snapshot is tar-recorded; strip the host's SELinux
-            # labels from the extracted side (see unlabeled_snapshot).
-            with mock.patch.object(metadata, "snapshot", unlabeled_snapshot):
-                actual_release = metadata.snapshot(exported)["usr/lib/os-release"]
-                self.assertTrue(metadata._os_release_change(
-                    source["snapshot"]["usr/lib/os-release"], actual_release
-                ), (source["snapshot"]["usr/lib/os-release"], actual_release))
-                image_id = "a" * 64
-                actual_tree = metadata.snapshot(exported)
-                differences = {
-                    path: (source["snapshot"].get(path), actual_tree.get(path))
-                    for path in sorted(set(source["snapshot"]) | set(actual_tree))
-                    if source["snapshot"].get(path) != actual_tree.get(path)
-                }
-                self.assertEqual(set(differences), {"usr/lib/os-release"}, differences)
-                metadata.rebind_exported(exported, source_sidecar, image_id, "amd64", rebound, manifest_tsv)
-                final = json.loads(rebound.read_text())
-                self.assertEqual(final["binding"], "final-image")
-                self.assertEqual(final["image_id"], image_id)
-                metadata.validate_exported(exported, rebound, "amd64", manifest_tsv)
+            image_id = "a" * 64
+            metadata.rebind_exported(exported, source_sidecar, image_id, "amd64", rebound, manifest_tsv)
+            final = json.loads(rebound.read_text())
+            self.assertEqual(final["binding"], "final-image")
+            self.assertEqual(final["image_id"], image_id)
+            metadata.validate_exported(exported, rebound, "amd64", manifest_tsv)
             (exported / "usr/bin/tool").write_text("tampered")
             with self.assertRaisesRegex(ValueError, "unexplained changes"):
                 metadata.validate_exported(exported, rebound, None, None)
+
+    def test_export_accepts_only_inherited_host_labels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            root = self.make_root(tmp)
+            source, output = tmp / "source.json", tmp / "bound.json"
+            with mock.patch.object(metadata, "snapshot", unlabeled_snapshot):
+                finalize_fixture(root, self.basis(root, tmp / "basis.json"), "amd64", source)
+            label = {"security.selinux": "host"}
+            with mock.patch.object(metadata, "_xattrs", return_value=label):
+                metadata.rebind_exported(root, source, "a" * 64, "amd64", output, None)
+                metadata.validate_exported(root, output, "amd64", None)
+            for extra in ({"security.selinux": "other"}, {"security.capability": "changed"}):
+                def attrs(path, info):
+                    return label if path == root else {**label, **extra}
+                with mock.patch.object(metadata, "_xattrs", attrs), self.assertRaises(ValueError):
+                    metadata.rebind_exported(root, source, "a" * 64, "amd64", output, None)
 
     def test_chunkify_rejects_tsv_corruption_and_freezes_validated_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:

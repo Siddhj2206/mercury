@@ -22,6 +22,7 @@ class RecipeTests(unittest.TestCase):
         shutil.copy2(REPO / "Justfile", self.root / "Justfile")
         (self.root / "scripts").mkdir()
         shutil.copy2(REPO / "scripts/ownership_metadata.py", self.root / "scripts")
+        shutil.copy2(REPO / "scripts/chunkify.sh", self.root / "scripts")
         (self.root / "files/fakecap").mkdir(parents=True)
         helper = self.root / "files/fakecap/fakecap-restore"
         helper.write_text("#!/bin/sh\nexit 9\n")
@@ -62,12 +63,9 @@ elif name == "podman":
     elif args[0] == "load":
         assert sys.stdin.read() == "fixture archive\\n"
 elif name == "mktemp":
-    countfile = root / "count"
-    count = int(countfile.read_text()) + 1 if countfile.exists() else 1
-    countfile.write_text(str(count))
-    if count == int(os.environ.get("FAIL_MKTEMP", "0")):
+    if os.environ.get("FAIL_MKTEMP"):
         sys.exit(7)
-    directory = root / f"allocated-{count}"
+    directory = root / "allocated-scratch"
     directory.mkdir()
     print(directory)
 elif name == "mountpoint":
@@ -79,7 +77,7 @@ elif name == "umount":
         for name in ("id", "sudo", "podman", "mktemp", "mount", "mountpoint", "umount", "bst-runner"):
             (self.bin / name).symlink_to(stub)
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", FIXTURE_ROOT=str(self.root))
-        for name in ("BST_RUNNER", "BUILD_SKIP_CHUNKIFY", "BUILD_CHUNKIFY_COPY_TO_USER"):
+        for name in ("BST_RUNNER", "BUILD_CHUNKIFY_COPY_TO_USER"):
             self.env.pop(name, None)
         folder = self.root / ".build-ownership" / IMAGE_ID
         folder.mkdir(parents=True)
@@ -113,22 +111,11 @@ elif name == "umount":
         self.assertEqual(calls, [["bst-runner", "artifact", "checkout", "oci/mercury.bst",
                                   "--directory", "/src/.build-out"]])
 
-    def test_partial_allocation_failure_cleans_every_acquired_resource(self):
-        for failure in range(1, 6):
-            with self.subTest(allocation=failure):
-                for name in ("count", "calls"):
-                    (self.root / name).unlink(missing_ok=True)
-                result = self.run_recipe("chunkify", "localhost/fixture:latest", FAIL_MKTEMP=str(failure))
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("exit code 7", result.stderr)
-                self.assertNotIn("unbound variable", result.stderr)
-                self.assertFalse(list(self.root.glob("allocated-*")))
-                calls = self.calls()
-                self.assertIn(["podman", "inspect", IMAGE_ID], calls)
-                if failure > 1:
-                    self.assertIn(["podman", "image", "mount", IMAGE_ID], calls)
-                    self.assertIn(["podman", "image", "umount", IMAGE_ID], calls)
-                self.assertEqual(sum("localhost/fixture:latest" in call for call in calls), 1)
+    def test_allocation_failure_stops_before_mount(self):
+        result = self.run_recipe("chunkify", "localhost/fixture:latest", FAIL_MKTEMP="1")
+        self.assertIn("exit code 7", result.stderr)
+        self.assertNotIn(["podman", "image", "mount", IMAGE_ID], self.calls())
+        self.assertFalse(list(self.root.glob("allocated-*")))
 
     def test_corrupt_manifest_rejected_before_mount(self):
         self.manifest.write_bytes(b"")
@@ -151,7 +138,9 @@ elif name == "umount":
         self.assertIn(["sudo", "podman", "tag", "b" * 64, "localhost/fixture:latest"], calls)
         self.assertFalse(any(call[:2] in (["podman", "save"], ["podman", "load"]) for call in calls))
         allocations = [call for call in calls if call[0] == "mktemp"]
-        self.assertIn("-p", allocations[-1])  # large OCI output never uses default /tmp
+        self.assertEqual(len(allocations), 1)
+        self.assertEqual(sum("localhost/fixture:latest" in call for call in calls if "tag" not in call and call[0] == "podman"), 1)
+        self.assertIn("-p", allocations[0])  # large OCI output never uses default /tmp
         self.assertFalse(list(self.root.glob("allocated-*")))
 
     def test_rootless_copy_is_explicit_and_uses_the_imported_id(self):
@@ -169,8 +158,7 @@ elif name == "umount":
         (self.root / "files/fakecap/fakecap-restore").write_text("#!/bin/sh\nexit 0\n")
         for setting in ("FAIL_CHUNKAH", "FAIL_IMPORT", "BAD_IMAGE_ID"):
             with self.subTest(setting=setting):
-                for name in ("count", "calls"):
-                    (self.root / name).unlink(missing_ok=True)
+                (self.root / "calls").unlink(missing_ok=True)
                 result = self.run_recipe("chunkify", "localhost/fixture:latest", **{setting: "1"})
                 self.assertNotEqual(result.returncode, 0)
                 if setting == "BAD_IMAGE_ID":
@@ -185,8 +173,8 @@ elif name == "umount":
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("exit code 9", result.stderr)
         self.assertIn("preserving overlay", result.stderr)
-        self.assertFalse((self.root / "allocated-1").exists())  # private manifest is still cleaned
-        self.assertEqual(len(list(self.root.glob("allocated-*"))), 3)
+        scratch = self.root / "allocated-scratch"
+        self.assertEqual({p.name for p in scratch.iterdir()}, {"upper", "work", "merged"})
         self.assertNotIn(["podman", "image", "umount", IMAGE_ID], self.calls())
 
 

@@ -6,7 +6,7 @@ sources:
   track: 'r[0-9]*'
   ref: r486-0-ge6892369e30e4f86484f60c4162eb8116ae32996
 
-# Generated from Cargo.lock by files/scripts/generate_cargo_sources.py.
+# Generated from Cargo.lock by scripts/generate_cargo_sources.py.
 - kind: cargo2
   url: crates:crates
   ref:

@@ -12,10 +12,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2"
+IMAGE = os.environ["bst2_image"]
 
 
-@unittest.skipUnless(os.environ.get("MERCURY_OWNERSHIP_REAL_BST") == "1", "run via just test-ownership-buildstream")
 class OwnershipBuildStreamTests(unittest.TestCase):
     def test_inherits_companion_pulled_with_remote_execution_storage(self):
         # All producers are command-free: exercise real lazy remote CAS reads

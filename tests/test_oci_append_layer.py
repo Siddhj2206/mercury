@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import sys
@@ -13,44 +12,9 @@ from pathlib import Path
 
 from scripts import oci_append_layer as append
 from scripts import ownership_metadata as metadata
-from scripts.test_ownership_overlay import BASE_OWNER, BOOT_OWNER, base_layer, boot_layer, structure
+from tests.oci_fixtures import BASE_OWNER, BOOT_OWNER, base_layer, boot_layer, layout_at, structure, tar_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = "application/vnd.oci.image.manifest.v1+json"
-CONFIG = "application/vnd.oci.image.config.v1+json"
-
-
-def tar_bytes(entries):
-    stream = io.BytesIO()
-    with tarfile.open(fileobj=stream, mode="w", format=tarfile.PAX_FORMAT) as archive:
-        for member, data in entries:
-            archive.addfile(member, io.BytesIO(data) if member.isfile() else None)
-    return stream.getvalue()
-
-
-def base_layout(root, layers):
-    """A build-oci shaped layout: real config, platform and bootc annotation."""
-    blobs = root / "blobs/sha256"
-    blobs.mkdir(parents=True)
-
-    def blob(data, media_type):
-        digest = hashlib.sha256(data).hexdigest()
-        (blobs / digest).write_bytes(data)
-        return {"mediaType": media_type, "digest": "sha256:" + digest, "size": len(data)}
-
-    tars = [tar_bytes(entries) for entries in layers]
-    config = {"created": "2011-11-11T11:11:11Z", "architecture": "amd64", "os": "linux",
-              "config": {"Labels": {"containers.bootc": "1"}},
-              "rootfs": {"type": "layers", "diff_ids": ["sha256:" + hashlib.sha256(t).hexdigest() for t in tars]},
-              "history": [{"comment": "Import Bluefin layer"}]}
-    manifest = {"schemaVersion": 2, "layers": [blob(t, append.LAYER_MEDIA_TYPE) for t in tars],
-                "config": blob(json.dumps(config).encode(), CONFIG)}
-    descriptor = blob(json.dumps(manifest).encode(), MANIFEST)
-    descriptor["platform"] = {"os": "linux", "architecture": "amd64"}
-    descriptor["annotations"] = {"org.opencontainers.image.ref.name": "ghcr.io/projectsolstice/mercury:latest"}
-    (root / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [descriptor]}))
-    (root / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
-    return root
 
 
 def read(layout, descriptor):
@@ -61,7 +25,7 @@ class AppendLayerTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.tmp = Path(self.temporary.name)
-        self.base = base_layout(self.tmp / "base", [base_layer()])
+        self.base = layout_at(self.tmp / "base", [base_layer()])
         self.layer = self.tmp / "boot.tar"
         self.layer.write_bytes(tar_bytes(boot_layer()))
         self.output = self.tmp / "final"

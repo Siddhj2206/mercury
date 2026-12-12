@@ -63,6 +63,11 @@ class BstWrapperTests(unittest.TestCase):
         self.assertEqual(args.count("secure_boot_signing"), 1)
         self.assertNotIn("x86_64_v3", args)
 
+    def test_long_option_and_globs_are_preserved(self):
+        args = self.run_wrapper(BST_FLAGS="--option secure_boot_signing true --no-interactive *")
+        self.assertEqual(args, ["--option", "secure_boot_signing", "true", "--no-interactive",
+                                "*", "show", "oci/mercury.bst"])
+
     def test_full_override_replaces_wrapper_defaults(self):
         self.assertEqual(self.run_wrapper(
             BST_FLAGS="-o x86_64_v3 true",

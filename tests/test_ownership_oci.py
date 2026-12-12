@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import stat
@@ -12,46 +11,7 @@ import unittest
 from pathlib import Path
 
 from scripts import ownership_metadata as metadata
-from scripts.test_ownership_metadata import finalize_fixture, unlabeled_snapshot
-
-
-def entry(path, kind="file", data=b"data", target="", **attributes):
-    member = tarfile.TarInfo(path)
-    member.uid, member.gid = os.getuid(), os.getgid()
-    member.mtime = 1321009871
-    member.mode = 0o755 if kind == "directory" else 0o644
-    member.type = {"file": tarfile.REGTYPE, "directory": tarfile.DIRTYPE,
-                   "link": tarfile.LNKTYPE, "symlink": tarfile.SYMTYPE,
-                   "char": tarfile.CHRTYPE, "block": tarfile.BLKTYPE}[kind]
-    member.linkname = target
-    member.size = len(data) if kind == "file" else 0
-    for name, value in attributes.items():
-        setattr(member, name, value)
-    return member, data
-
-
-def layout_at(root, layers):
-    blobs = root / "blobs/sha256"
-    blobs.mkdir(parents=True)
-
-    def blob(data, media_type):
-        digest = hashlib.sha256(data).hexdigest()
-        (blobs / digest).write_bytes(data)
-        return {"digest": "sha256:" + digest, "size": len(data), "mediaType": media_type}
-
-    descriptors = []
-    for entries in layers:
-        stream = io.BytesIO()
-        with tarfile.open(fileobj=stream, mode="w", format=tarfile.PAX_FORMAT) as archive:
-            for member, data in entries:
-                archive.addfile(member, io.BytesIO(data) if member.isfile() else None)
-        descriptors.append(blob(stream.getvalue(), "application/vnd.oci.image.layer.v1.tar"))
-    manifest = {"schemaVersion": 2, "layers": descriptors,
-                "config": blob(b"{}", "application/vnd.oci.image.config.v1+json")}
-    descriptor = blob(json.dumps(manifest).encode(), "application/vnd.oci.image.manifest.v1+json")
-    (root / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [descriptor]}))
-    (root / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
-    return root
+from tests.oci_fixtures import entry, finalize_fixture, layout_at, unlabeled_snapshot
 
 
 class OCISnapshotTests(unittest.TestCase):
@@ -148,7 +108,7 @@ class OCISnapshotTests(unittest.TestCase):
         # /dev/null is an existing real device: this test needs no mknod rights.
         info = os.lstat("/dev/null")
         self.assertTrue(stat.S_ISCHR(info.st_mode))
-        record = metadata._record(Path("/dev/null"), "null", info, {})
+        record = metadata._record(Path("/dev/null"), info)
         expected = self.parse([entry("null", "char", devmajor=os.major(info.st_rdev),
                                     devminor=os.minor(info.st_rdev))])["null"]
         self.assertEqual((record["major"], record["minor"]), (expected["major"], expected["minor"]))

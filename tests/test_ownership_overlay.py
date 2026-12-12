@@ -12,31 +12,12 @@ from pathlib import Path
 from unittest import mock
 
 from scripts import ownership_metadata as metadata
-from scripts.test_ownership_metadata import unlabeled_snapshot
-from scripts.test_ownership_oci import entry, layout_at
+from tests.oci_fixtures import (
+    BASE_OWNER, BOOT_OWNER, base_layer, boot_layer, entry, layout_at, structure, unlabeled_snapshot,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE_OWNER = {"component": "mercury/tool.bst", "producer": "mercury:mercury/tool.bst", "interval": "weekly"}
-BOOT_OWNER = {"component": "mercury/boot.bst", "producer": "mercury:mercury/boot.bst", "interval": "monthly"}
 PREFIX = ["/usr/lib/modules"]
-
-
-def base_layer():
-    return [entry("usr", "directory"), entry("usr/bin", "directory"), entry("usr/bin/tool"),
-            entry("usr/bin/link", "symlink", target="tool", mode=0o777), entry("usr/lib", "directory"),
-            entry("usr/lib/os-release", data=b"VERSION_ID=0\nNAME=Mercury\n")]
-
-
-def boot_layer():
-    return [entry("usr", "directory"), entry("usr/lib", "directory"),
-            entry("usr/lib/modules", "directory"), entry("usr/lib/modules/6.1", "directory"),
-            entry("usr/lib/modules/6.1/vmlinuz", data=b"kernel"),
-            entry("usr/lib/modules/6.1/modules.dep", data=b"dep")]
-
-
-def structure(entries):
-    kinds = {tarfile.DIRTYPE: "directory", tarfile.SYMTYPE: "symlink"}
-    return {member.name: kinds.get(member.type, "file") for member, _ in entries}
 
 
 class FinalizeOverlayTests(unittest.TestCase):
