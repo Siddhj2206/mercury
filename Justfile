@@ -197,7 +197,7 @@ test:
     python3 -m unittest scripts.test_ownership_metadata scripts.test_ownership_oci scripts.test_ownership_overlay scripts.test_ownership_recipes scripts.test_oci_append_layer
     python3 -m unittest scripts.test_update_sources scripts.test_update_pr
     python3 -m unittest scripts.test_libvirt_packaging scripts.test_bst_wrapper scripts.test_prune_bst_cache
-    python3 -m unittest scripts.test_mercury_install scripts.test_build_iso scripts.test_oobe scripts.test_system_defaults
+    python3 -m unittest scripts.test_mercury_install scripts.test_build_iso scripts.test_secure_boot scripts.test_oobe scripts.test_system_defaults
 
 # Local stand-in for Validate: the test suites plus a graph check. CI runs
 # its own steps, so register CI-facing checks in `test` or validate.yml.
