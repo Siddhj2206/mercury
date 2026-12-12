@@ -117,10 +117,9 @@ container. It edits local files only: no commits, pushes or PRs.
 
 Prefer a source kind BuildStream tracks by itself: `git_repo` with a tag glob
 (exclude pre-release tags such as `*-*`), or `anitya` for a release tarball
-listed on release-monitoring.org. A `[release]` table is only for what a source
-kind cannot express: several assets per release, asset names with a build
-number, a `series` to stay on, or a version feed outside release-monitoring.org.
-The updater rewrites those URLs and its followers' URLs, then tracks checksums.
+listed on release-monitoring.org. Use a `[release]` table for multiple
+versioned URLs, an external release feed or a dependency generator. The
+updater rewrites the owner's and followers' URLs and tracks their checksums.
 
 All plain owners of a group are tracked in one BuildStream session; anything
 BuildStream reports as failed is retried alone. Each owner is then checked:

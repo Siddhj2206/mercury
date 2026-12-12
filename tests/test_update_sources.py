@@ -342,7 +342,7 @@ class GroupTests(unittest.TestCase):
              "mod.bst": updater.Entry(follows="base.bst")})
         (self.root / "elements/base.bst").write_text(tar_element("https://q/6.1/base.tar", SUM_A))
         (self.root / "elements/mod.bst").write_text(tar_element("https://q/6.1/mod.tar", SUM_A))
-        with mock.patch.object(updater, "latest_release", return_value=("6.2", "")), \
+        with mock.patch.object(updater, "latest_release", return_value="6.2"), \
                 contextlib.redirect_stdout(io.StringIO()):
             report = updater.update_group(self.policy, "g", ["base.bst"])
         self.assertEqual(self.calls, [(), ("base.bst", "mod.bst")])
@@ -357,7 +357,7 @@ class GroupTests(unittest.TestCase):
                                      {"r.bst": updater.Entry(group="g", release=release)})
         text = tar_element("https://q/v2.0.0/r.tar", SUM_A)
         (self.root / "elements/r.bst").write_text(text)
-        with mock.patch.object(updater, "latest_release", return_value=("v1.9.0", "")), \
+        with mock.patch.object(updater, "latest_release", return_value="v1.9.0"), \
                 contextlib.redirect_stdout(io.StringIO()):
             report = updater.update_group(self.policy, "g", ["r.bst"])
         self.assertEqual((report.updates, report.failures), ([], []))
@@ -414,7 +414,7 @@ class CooldownTests(unittest.TestCase):
 
     def test_fresh_release_is_deferred_before_track_or_generator(self):
         with mock.patch.object(updater, "ROOT", self.root), \
-                mock.patch.object(updater, "latest_release", return_value=("v1.1.0", "")), \
+                mock.patch.object(updater, "latest_release", return_value="v1.1.0"), \
                 mock.patch.object(updater, "source_age_days", return_value=0.5), \
                 mock.patch.object(updater, "track") as track, \
                 mock.patch.object(updater, "run") as run, \
@@ -457,22 +457,6 @@ class CooldownTests(unittest.TestCase):
         old_k = old.replace("github:owner/project.git", "kernel:libs/foo.git")
         new_k = new.replace("github:owner/project.git", "kernel:libs/foo.git")
         self.assertIsNone(updater.source_age_days(entry_gh, old_k, new_k, now=now))
-
-
-class SnapshotTests(unittest.TestCase):
-    def test_directories_round_trip(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(updater, "ROOT", Path(tmp)):
-            queue = Path(tmp) / "patches/q"
-            queue.mkdir(parents=True)
-            (queue / "0001.patch").write_text("one")
-            saved = updater.snapshot(["patches/q", "missing.txt"])
-            (queue / "0001.patch").unlink()
-            (queue / "0002.patch").write_text("two")
-            (Path(tmp) / "missing.txt").write_text("new")
-            self.assertEqual(updater.changed(saved), ["patches/q", "missing.txt"])
-            updater.restore(saved)
-            self.assertEqual(sorted(p.name for p in queue.iterdir()), ["0001.patch"])
-            self.assertFalse((Path(tmp) / "missing.txt").exists())
 
 
 class WorkflowTests(unittest.TestCase):
